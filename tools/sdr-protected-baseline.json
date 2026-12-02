@@ -18,11 +18,11 @@
     },
     {
       "path": "src/components/ProjectList.tsx",
-      "sha256": "1ce260c734cb6347cf81cf7ad9ecafe7895a316f317de08929ec04574d409504"
+      "sha256": "5993c79a243a63c4f3f5dc8a7da5190d24ef30ad9239ab852b4fc7d29151c907"
     },
     {
       "path": "src/components/ProjectDetail.tsx",
-      "sha256": "bf80813d217da79a4b7587794972b7bd65c7b0d6101537d215879366bc7b0ffc"
+      "sha256": "dddd1767589286cebb7f0ce4541180af2955f2b9972b5453134cc35be7e2379d"
     },
     {
       "path": "src/components/ArchiveList.tsx",
@@ -131,6 +131,10 @@
     {
       "path": "src/orderSectionFocus.ts",
       "sha256": "b715753c8e84c4caee3e9b730ed85894cc75b2aa249d4cd0599dc56ef5b0589f"
+    },
+    {
+      "path": "src/orderOptions.ts",
+      "sha256": "bdfcb5b169c8b8f7a4edba48ad9e0e15b3b2ab320c5404b63a6b2e8f4603f82a"
     }
   ],
   "protectedServerRoutes": [
