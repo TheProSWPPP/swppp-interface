@@ -1,0 +1,178 @@
+{
+  "monthly": {
+    "2026-07": {
+      "recorded_activity": 1696,
+      "provider_completed": 1656,
+      "first_step": 813,
+      "follow_up": 883,
+      "failed_status": 40,
+      "bounce_or_spam_flags": 40,
+      "unique_recipients": 839,
+      "first_seen_recipients": 770
+    },
+    "2026-08": {
+      "recorded_activity": 1639,
+      "provider_completed": 1547,
+      "first_step": 838,
+      "follow_up": 801,
+      "failed_status": 92,
+      "bounce_or_spam_flags": 92,
+      "unique_recipients": 842,
+      "first_seen_recipients": 751
+    },
+    "2026-09": {
+      "recorded_activity": 2530,
+      "provider_completed": 2416,
+      "first_step": 1331,
+      "follow_up": 1199,
+      "failed_status": 114,
+      "bounce_or_spam_flags": 114,
+      "unique_recipients": 1265,
+      "first_seen_recipients": 1101
+    },
+    "2026-10": {
+      "recorded_activity": 54,
+      "provider_completed": 54,
+      "first_step": 2,
+      "follow_up": 52,
+      "failed_status": 0,
+      "bounce_or_spam_flags": 0,
+      "unique_recipients": 54,
+      "first_seen_recipients": 1
+    }
+  },
+  "september_senders": [
+    {
+      "sender": "admin@proswppp.co",
+      "activity": 333,
+      "first_step": 173,
+      "follow_up": 160,
+      "unique_recipients": 162,
+      "bounce_or_spam_flags": 15,
+      "reply_flagged_rows": 11
+    },
+    {
+      "sender": "dc@proswppp.co",
+      "activity": 414,
+      "first_step": 226,
+      "follow_up": 188,
+      "unique_recipients": 218,
+      "bounce_or_spam_flags": 22,
+      "reply_flagged_rows": 15
+    },
+    {
+      "sender": "jg@proswppp.co",
+      "activity": 338,
+      "first_step": 192,
+      "follow_up": 146,
+      "unique_recipients": 178,
+      "bounce_or_spam_flags": 15,
+      "reply_flagged_rows": 7
+    },
+    {
+      "sender": "mh@proswppp.co",
+      "activity": 470,
+      "first_step": 232,
+      "follow_up": 238,
+      "unique_recipients": 227,
+      "bounce_or_spam_flags": 17,
+      "reply_flagged_rows": 9
+    },
+    {
+      "sender": "pm@proswppp.co",
+      "activity": 336,
+      "first_step": 173,
+      "follow_up": 163,
+      "unique_recipients": 164,
+      "bounce_or_spam_flags": 18,
+      "reply_flagged_rows": 5
+    },
+    {
+      "sender": "sr@proswppp.co",
+      "activity": 329,
+      "first_step": 167,
+      "follow_up": 162,
+      "unique_recipients": 161,
+      "bounce_or_spam_flags": 12,
+      "reply_flagged_rows": 10
+    },
+    {
+      "sender": "th@proswppp.co",
+      "activity": 310,
+      "first_step": 168,
+      "follow_up": 142,
+      "unique_recipients": 161,
+      "bounce_or_spam_flags": 15,
+      "reply_flagged_rows": 12
+    }
+  ],
+  "scheduled": 47,
+  "source_rows": 7273,
+  "sdr_rows": 6224,
+  "pd_leads": 6476,
+  "mirror_rows": 11613,
+  "orphan_mirror_rows": 5137,
+  "as_of": "2026-10-02",
+  "reporting_timezone": "UTC",
+  "payment": "user-confirmed by Ivan",
+  "production_commit": "5ba708cb49440f79211030b4bf664565ebbc7613",
+  "coverage": {
+    "interface_lead_pages": 59,
+    "pipedrive_current_lead_pages": 13,
+    "pipedrive_won_deal_pages": 4,
+    "apollo_history_requests": 76,
+    "apollo_sequences": 6,
+    "construction_sdr_sequences": 5,
+    "unique_apollo_message_ids": 7273,
+    "n8n_execution_sample": 250
+  },
+  "n8n_sample": {
+    "success": 217,
+    "error": 33,
+    "cmd_per_lead_errors": 32,
+    "cmd_daily_refresh_errors": 1
+  },
+  "draft_sample": {
+    "failed_returned": 200,
+    "campaign_conflicts": 176,
+    "job_change": 20,
+    "invalid_email": 3,
+    "no_email": 1,
+    "pending": 12,
+    "pending_reason_recorded": 0
+  },
+  "crm": {
+    "active": 6476,
+    "mirrored": 11613,
+    "extra_mirror": 5137,
+    "extra_sample": 12,
+    "sample_confirmed_archived": 10,
+    "sample_not_found": 2,
+    "September_7_batch_active_rows": 1272,
+    "later_September_active_additions": 3
+  },
+  "sender_health": {
+    "local_daily_enrollment_cap_total": 200,
+    "trailing_14d_bounce_leads": 7,
+    "trailing_14d_tracked_leads": 218,
+    "neverbounce_reported_credits": 8524
+  },
+  "reply_watch": {
+    "configured_accounts": 7,
+    "accounts_readable": 7,
+    "recent_forward_search_threads": 81,
+    "needs_reply_proxy_threads": 30,
+    "positive_opportunity_count": "unverified"
+  },
+  "provider_poll": {
+    "lba_history_records": 3303,
+    "lba_pages": 34,
+    "production_per_sequence_page_cap": 25,
+    "stored_last_complete_full_scan": "2026-09-06T08:56:20.336Z"
+  },
+  "validation": {
+    "test_files_passed": 23,
+    "tests_passed": 296,
+    "production_build": "passed"
+  }
+}

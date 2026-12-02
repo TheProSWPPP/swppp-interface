@@ -1,0 +1,195 @@
+{
+  "method": "T3 collaborative browser DOM/computed-style probes; responsive frames with real inner viewport sizes. Measurements are evidence, not a full WCAG audit or aesthetic score.",
+  "baseline": {
+    "articles": [
+      "Completed messages",
+      "People reached",
+      "Human reply rate",
+      "Linked won value",
+      "Positive reply rate",
+      "Quote close rate",
+      "Linked wins",
+      "Average linked win",
+      "Company booked value (USD)",
+      "Company average win (USD)",
+      "Project-to-win rate",
+      "Collected payments"
+    ],
+    "bindings": 14,
+    "controls": [
+      {
+        "h": 44,
+        "text": "Refresh"
+      },
+      {
+        "h": 44,
+        "text": "Last 30 complete days\nLast 7 complete days\nThis month, complete days\nCustom dates"
+      },
+      {
+        "h": 44,
+        "text": "All authorised senders\nDerek (dc@proswppp.co)\nSarah (sr@proswppp.co)"
+      },
+      {
+        "h": 44,
+        "text": "All sources\ncmd\nUnknown origin"
+      },
+      {
+        "h": 44,
+        "text": "Review missing sales-source links\n1,101"
+      },
+      {
+        "h": 44,
+        "text": "Sales pipeline"
+      },
+      {
+        "h": 44,
+        "text": "Sending & follow-ups"
+      },
+      {
+        "h": 46.3984375,
+        "text": "Sender comparison"
+      },
+      {
+        "h": 44
+      },
+      {
+        "h": 44
+      },
+      {
+        "h": 44
+      },
+      {
+        "h": 44
+      },
+      {
+        "h": 44
+      },
+      {
+        "h": 44
+      },
+      {
+        "h": 44
+      },
+      {
+        "h": 44
+      },
+      {
+        "h": 46.3984375,
+        "text": "Follow-ups and duplication"
+      },
+      {
+        "h": 46.3984375,
+        "text": "Sales totals and averages"
+      },
+      {
+        "h": 46.3984375,
+        "text": "Data coverage and missing links"
+      },
+      {
+        "h": 44,
+        "text": "button"
+      },
+      {
+        "h": 44,
+        "text": "button"
+      },
+      {
+        "h": 44,
+        "text": "button"
+      },
+      {
+        "h": 46.3984375,
+        "text": "Metric definitions"
+      }
+    ],
+    "details": [
+      {
+        "open": false,
+        "title": "Sender comparison"
+      },
+      {
+        "open": false,
+        "title": ""
+      },
+      {
+        "open": false,
+        "title": ""
+      },
+      {
+        "open": false,
+        "title": ""
+      },
+      {
+        "open": false,
+        "title": ""
+      },
+      {
+        "open": false,
+        "title": ""
+      },
+      {
+        "open": false,
+        "title": ""
+      },
+      {
+        "open": false,
+        "title": ""
+      },
+      {
+        "open": false,
+        "title": ""
+      },
+      {
+        "open": false,
+        "title": "Follow-ups and duplication"
+      },
+      {
+        "open": false,
+        "title": "Sales totals and averages"
+      },
+      {
+        "open": false,
+        "title": "Data coverage and missing links"
+      },
+      {
+        "open": false,
+        "title": "Metric definitions"
+      }
+    ],
+    "overflow": 0,
+    "text": "SDR performance\n\nMessages, conversations and linked sales.\n\nRefresh\nPeriod\nLast 30 complete days\nLast 7 complete days\nThis month, complete days\nCustom dates\nSender\nAll authorised senders\nDerek (dc@proswppp.co)\nSarah (sr@proswppp.co)\nSource\nAll sources\ncmd\nUnknown origin\nCompare previous period\nShowing 2026-09-02 through 2026-10-01 · Chicago time\nLast complete collection: 10/2/2026, 3:00:00 PM CT\nCompleted messages\n2,416\n\nUnique provider messages in this period. Delivery is not verified.\n\nPeople reached\n1,101\n\nUnique recipient addresses with a completed message.\n\nHuman reply rate\nPartial\n4.4%\n\nFirst-touch contacts replying within 30 days.\n\n44 / 1,000. Contacts still have time to reply within the 30-day window.\n\nLinked won value\nNot connected\nUnavailable\n\nUSD won deals with verified project and source links.\n\nA verified project and sales-source link is needed.\n\nNeeds attention\nReporting checks\nReview missing sales-source links\n1,101\nSales pipeline\nSending & follow-ups\nPositive reply rate\nPartial\n1.6%\n\nInterested, pricing, question or qualified referral.\n\n16 / 1,000. Contacts still have time to reply within the 30-day window.\n\nQuote close rate\nNot connected\nUnavailable\n\nWon / resolved qualified quotes. Open quotes are excluded.\n\nQualified quote stages and dates need to be mapped.\n\nLinked wins\nNot connected\nUnavailable\n\nEach verified won deal counted once.\n\nA verified project and sales-source link is needed.\n\nAverage linked win\nNot connected\nUnavailable\n\nKnown USD won value / unique valued wins.\n\nA verified project and sales-source link is needed.\n\nSender comparison\nFollow-ups and duplication\nSales totals and averages\nData coverage and missing links\nMetric definitions",
+    "width": 1402
+  },
+  "updated": [
+    {
+      "animationNames": [
+        "sdr-number-in"
+      ],
+      "labelsBelow11": 0,
+      "minControl": 44,
+      "overflow": 0,
+      "primaryColumns": "288px",
+      "width": 320
+    },
+    {
+      "animationNames": [
+        "sdr-number-in"
+      ],
+      "labelsBelow11": 0,
+      "minControl": 44,
+      "overflow": 0,
+      "primaryColumns": "343px",
+      "width": 375
+    },
+    {
+      "animationNames": [
+        "sdr-number-in"
+      ],
+      "labelsBelow11": 0,
+      "minControl": 44,
+      "overflow": 0,
+      "primaryColumns": "299px 299px 299px 299px",
+      "width": 1440
+    }
+  ]
+}
