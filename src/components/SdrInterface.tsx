@@ -3445,9 +3445,11 @@ function InboxView({
   const startCompose = (mode: "reply" | "replyAll" | "forward") => {
     if (!thread || !thread.length) return;
     const self = (openMailbox || "").toLowerCase();
-    const last = thread[thread.length - 1];
-    // Reply targets the most recent message that ISN'T from us (the counterparty).
-    const counterpart = [...thread].reverse().find((m) => emailFromHeader(m.from).toLowerCase() !== self) || last;
+    // The reply is sent in the Gmail thread, so its subject comes from the last Gmail message.
+    const last = [...thread].reverse().find((m) => m.source !== "pipedrive") || thread[thread.length - 1];
+    // Reply targets the most recent message that ISN'T from us or a teammate (the counterparty),
+    // including one they sent to a teammate's .com address.
+    const counterpart = [...thread].reverse().find((m) => emailFromHeader(m.from).toLowerCase() !== self && !isTeamSender(m.from)) || last;
     const base = (last?.subject || "").replace(/^(re|fwd?):\s*/i, "").trim();
     const notSelf = (list: string[]) => list.filter((e) => e !== self);
 
@@ -3728,14 +3730,18 @@ function InboxView({
                 )}
                 {thread.map((m) => {
                   const mine = !!openMailbox && emailFromHeader(m.from) === openMailbox;
+                  const ours = mine || (m.source === "pipedrive" && isTeamSender(m.from));
                   return (
                     <div
                       key={m.id}
                       className={cn(
                         "rounded-lg border p-3",
-                        mine ? "ml-6 border-brand-200 bg-brand-50/60" : "mr-6 border-slate-100 bg-white",
+                        ours ? "ml-6 border-brand-200 bg-brand-50/60" : "mr-6 border-slate-100 bg-white",
                       )}
                     >
+                      {m.via && (
+                        <p className="mb-2 inline-block rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">{m.via}</p>
+                      )}
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                           <span className="shrink-0 font-medium text-slate-700">{mine ? "You" : nameFromHeader(m.from)}</span>
@@ -3749,9 +3755,13 @@ function InboxView({
                       <dl className="mb-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 border-b border-slate-100 pb-2 text-xs">
                         <dt className="text-slate-500">To</dt><dd className="break-all text-slate-700">{m.to || "(recipient unavailable)"}</dd>
                         {m.cc && <><dt className="text-slate-500">Cc</dt><dd className="break-all text-slate-700">{m.cc}</dd></>}
-                        <dt className="text-slate-500">Subject</dt><dd className="break-words font-medium text-slate-800">{m.subject || "(no subject)"}</dd>
+                        <dt className="text-slate-500">Subject</dt><dd className="break-words font-medium text-slate-800">{m.subject || (m.source === "pipedrive" && !m.bodyAvailable ? "(subject not available)" : "(no subject)")}</dd>
                       </dl>
-                      <MessageBody html={m.html} body={m.body} title={m.subject || "Email message"} />
+                      {m.source === "pipedrive" && !m.bodyAvailable ? (
+                        <p className="text-xs italic text-slate-500">Body not available.</p>
+                      ) : (
+                        <MessageBody html={m.html} body={m.body} title={m.subject || "Email message"} />
+                      )}
                     </div>
                   );
                 })}

@@ -503,6 +503,10 @@ export interface SdrInboxMessage {
   unread: boolean;
   body: string;
   html?: string | null;
+  // A message from a staff @proswppp.com mailbox, read from the Pipedrive mail sync.
+  source?: "pipedrive";
+  via?: string;
+  bodyAvailable?: boolean;
 }
 
 export const sdrApi = {
