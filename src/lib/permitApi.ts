@@ -128,8 +128,14 @@ export interface PermitSettings {
 }
 export interface PermitMailbox { id: string; email: string; display_name: string | null; permit_enabled: boolean; daily_send_limit?: number; permit_daily_cap?: number | null; }
 
-export async function getPermitSettings(): Promise<{ settings: PermitSettings; mailboxes: PermitMailbox[] }> {
-  return j<{ settings: PermitSettings; mailboxes: PermitMailbox[] }>(`/api/permits/settings`);
+export async function getPermitSettings(): Promise<{ settings: PermitSettings; mailboxes: PermitMailbox[]; dataAsOf?: string | null; pulledAt?: string | null }> {
+  return j<{ settings: PermitSettings; mailboxes: PermitMailbox[]; dataAsOf?: string | null; pulledAt?: string | null }>(`/api/permits/settings`);
+}
+
+// "Jun 23" for the Permits tab; null when the date is missing or unreadable.
+export function permitDataDate(value: string | null | undefined): string | null {
+  if (!value || !Number.isFinite(+new Date(value))) return null;
+  return new Date(value).toLocaleDateString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric" });
 }
 
 export interface PermitSend {

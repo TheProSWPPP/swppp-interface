@@ -6,7 +6,7 @@ import {createApprovalObservationRecorder} from './lib/sdrApprovalObservations.j
 import {registerApprovalObservationHealth} from './lib/sdrApprovalObservationHealth.js';
 import {registerSdrPreparationEvidenceRoutes} from './lib/sdrPreparationEvidenceRoutes.js';
 import {registerSdrOperationsSnapshotRoutes} from './lib/sdrOperationsSnapshotRoutes.js';
-import { readInboxPages, inboxLeadEvidence, applyInboxHandled, sharedInboxReadCache, isGmailQuotaError, invalidateInboxMailbox, inboxReadHealth } from './lib/sdrInboxOverview.js';
+import { readInboxPages, inboxLeadEvidence, sharedInboxReadCache, isGmailQuotaError, invalidateInboxMailbox, inboxReadHealth, matchReplyThreads, markReplyState } from './lib/sdrInboxOverview.js';
 import { buildEngagementSummary } from './lib/sdrEngagementSummary.js';
 // BEGIN OBSERVATION ADDITION
 import { registerWorkspaceOverviewRoutes } from './lib/workspaceOverviewRoutes.js';
@@ -1503,7 +1503,8 @@ if (process.env.DATABASE_URL && process.env.PIPEDRIVE_API_TOKEN && process.env.A
         softPausedBounce:(r?.soft?.pausedBounce||0)+(recovered.softPausedBounce||0)+(fresh.softPausedBounce||0),
         softDailyCap:r?.soft?.cap??0,softBouncingSequences:r?.soft?.bouncingSequences?.length||0,softGuardUnavailable:r?.soft?.guardAvailable===false?1:0};
       if (soft.softBouncingSequences) console.log("[auto-outreach] soft enrollments paused by the bounce guard:", JSON.stringify(r.soft.bouncingSequences));
-      return {coverage:r?.errors?.length||r?.scanLimitReached||recovered.skipped||fresh.skipped ? "partial" : "complete",
+      // Policy refusals (customers, unconfirmed addresses) are counted, not treated as missing work.
+      return {coverage:r?.problems||r?.scanLimitReached||recovered.skipped||fresh.skipped ? "partial" : "complete",
         counts:{created:r?.created||0,capacity:r?.capacity||0,selected:r?.eligible||0,scanned:r?.scanned||0,refused:r?.refused||0,scanLimitReached:r?.scanLimitReached?1:0,enrolled:recovered.enrolled+fresh.enrolled,deferred:recovered.skipped+fresh.skipped,adopted,followOnCreated:followOn.created,followOnEnrolled:followOn.enrolled,followOnDeferred:followOn.deferred,...soft,refusedBy:r?.refusedBy||{}}};
     })
       .catch((e) => console.error("[auto-outreach] run failed:", e.message));
@@ -1673,7 +1674,9 @@ if (process.env.DATABASE_URL && process.env.PIPEDRIVE_API_TOKEN) {
         checkContext:action=>checkOpenAlertContext(pool,action,{pipedrive:pipedriveClient}),
       });
       const pending=await pool.query("SELECT COUNT(*)::int AS n FROM sdr_open_alert_actions WHERE status NOT IN ('completed','skipped')");
-      const reviews=await pool.query("SELECT COUNT(*)::int AS n FROM sdr_open_alert_reviews WHERE resolved_at IS NULL");
+      // Context reviews older than 30 days are stale: the alert is long past acting on, so they no
+      // longer hold the job at "partial" (135 open since October, 2026-12-02). Rows are kept.
+      const reviews=await pool.query("SELECT COUNT(*)::int AS n FROM sdr_open_alert_reviews WHERE resolved_at IS NULL AND first_observed_at > NOW() - interval '30 days'");
       return {coverage:pending.rows[0].n || reviews.rows[0].n ? "partial" : "complete",counts:{...counts,unresolved:pending.rows[0].n,contextReview:reviews.rows[0].n}};
     }).catch(()=>console.error("[open-alerts] action run failed; see run health"));
   };
@@ -3072,13 +3075,21 @@ app.get("/api/sdr/inbox/threads", async (req, res) => {
     const token = await accessTokenForMailbox(mailbox);
     const q = req.query.q ? String(req.query.q) : "in:inbox";
     const page = await gmailInbox.listThreadPage(token, { query: q, maxResults: 25, metadataCache: sharedInboxReadCache.box(mailbox).metadata, concurrency: 5 });
-    const threads = page.threads.map(t => ({...t,mailbox}));
-    const evidence = await inboxLeadEvidence(pool, threads, req.sdrUser, process.env.SDR_CRM_COMPANY_ID);
-    for (const t of threads) {
+    const listed = page.threads.map(t => ({...t,mailbox}));
+    const evidence = await inboxLeadEvidence(pool, listed, req.sdrUser, process.env.SDR_CRM_COMPANY_ID);
+    // Same reply fields as the Outreach view, so Needs reply and Mark handled work here too.
+    // Only threads that match a lead or permit operator are replies; "Project attribution needs
+    // review" is only for a lead match without a verified project (Google, no-reply and our own
+    // mail used to carry it).
+    const { replyThreads } = await matchReplyThreads(pool, listed, req.sdrUser, evidence,
+      { companyId: process.env.SDR_CRM_COMPANY_ID, classifyInbound, parseEmailAddr });
+    await markReplyState(pool, replyThreads, { classifyInbound });
+    const replies = new Map(replyThreads.map(t => [t.id, t]));
+    const threads = listed.map(t => {
+      if (replies.has(t.id)) return replies.get(t.id);
       const lead = evidence.get(`${mailbox.toLowerCase()}:${t.id}`);
-      t.lead = lead ? {lead_id:lead.pipedrive_lead_id,lead_title:lead.lead_title} : null;
-      if (!lead) t.attribution = "unresolved";
-    }
+      return { ...t, lead: lead ? {lead_id:lead.pipedrive_lead_id,lead_title:lead.lead_title} : null };
+    });
     res.json({ mailbox, threads, coverage: {complete:!page.nextPageToken,mailboxes:[{mailbox,status:page.nextPageToken?"limited":"complete"}]} });
   } catch (e) {
     if (isGmailQuotaError(e)) return res.status(429).json({ error: "Google is limiting how fast this mailbox can be read. Try again in a minute." });
@@ -3363,57 +3374,8 @@ app.get("/api/sdr/inbox/overview", async (req, res) => {
     for (const box of vis.filter(v => !v.connected)) pageResult.coverage.mailboxes.push({mailbox:box.email,status:"disconnected"});
     if (vis.some(v => !v.connected)) pageResult.coverage.complete=false;
     const exactLeads = await inboxLeadEvidence(pool, all, req.sdrUser, process.env.SDR_CRM_COMPANY_ID);
-    // Match on EVERY participant of each thread, not just the last message's From. A B2B
-    // reply often comes from a different person than the one we emailed (we email Todd,
-    // his colleague Kyle replies on the same thread) — that thread still belongs to the
-    // lead we outreached. participants is collected per-thread in gmailInbox.listThreads.
-    const partsOf = (t) =>
-      t.participants && t.participants.length ? t.participants : [parseEmailAddr(t.from)].filter(Boolean);
-    const candidateEmails = [...new Set(all.flatMap((t) => partsOf(t)))];
-    const leadMap = {};
-    const permitMap = {};
-    const visibility = leadVisibilityScope(req.sdrUser, "s");
-    if (candidateEmails.length) {
-      const [sdrRes, permitRes] = await Promise.all([
-        pool.query(
-          `SELECT lower(s.person_email) e, s.pipedrive_lead_id, s.lead_title
-             FROM sdr_lead_state s WHERE lower(s.person_email) = ANY($1) AND s.crm_company_id=$2 AND ${visibility.requires ? visibility.sql("$3") : "$3::text IS NULL"}`,
-          [candidateEmails, process.env.SDR_CRM_COMPANY_ID, visibility.value],
-        ),
-        pool.query(
-          `SELECT lower(email) e, contact_name, operator_key FROM permit_operator_email WHERE lower(email) = ANY($1)`,
-          [candidateEmails],
-        ),
-      ]);
-      for (const r of sdrRes.rows) (leadMap[r.e] ||= []).push(r);
-      for (const r of permitRes.rows) permitMap[r.e] = r;
-    }
-    const repliedLeads = new Set();
-    const repliedOps = new Set();
-    const replyThreads = [];
-    for (const t of all) {
-      // Skip bounces / NDRs ("address not found") and auto-replies — they land in the inbox and
-      // match a lead by the quoted recipient, but they are NOT real replies and must never show
-      // as "needs reply". The bounce itself is recorded + stops the sequence in the reply-watch.
-      if (classifyInbound(t.from, t.subject, t.snippet)) continue;
-      // Participants establish outreach relevance only. Project identity requires exact thread evidence.
-      const leadCands = [];
-      let permit = null;
-      for (const p of partsOf(t)) {
-        if (leadMap[p]) leadCands.push(...leadMap[p]);
-        if (!permit && permitMap[p]) permit = permitMap[p];
-      }
-      const sdr = exactLeads.get(`${t.mailbox.toLowerCase()}:${t.id}`);
-      if (sdr) {
-        repliedLeads.add(sdr.pipedrive_lead_id);
-        replyThreads.push({ ...t, openable: true, kind: "sdr", direction: "in", lead: { lead_id: sdr.pipedrive_lead_id, lead_title: sdr.lead_title } });
-      } else if (leadCands.length || exactLeads.has(`${t.mailbox.toLowerCase()}:${t.id}`)) {
-        replyThreads.push({ ...t, openable: true, kind: "sdr", direction: "in", lead: null, attribution: "unresolved" });
-      } else if (permit) {
-        repliedOps.add(permit.operator_key);
-        replyThreads.push({ ...t, openable: true, kind: "permit", direction: "in", lead: null, permit: { operator_key: permit.operator_key, contact_name: permit.contact_name } });
-      }
-    }
+    const { replyThreads, repliedLeads, repliedOps } = await matchReplyThreads(pool, all, req.sdrUser, exactLeads,
+      { companyId: process.env.SDR_CRM_COMPANY_ID, classifyInbound, parseEmailAddr });
 
     // 2) Recent SENDS from our own send records (reliable; no warmup noise). A lead/operator
     //    that already has a reply above is shown as that thread, not duplicated as a send row.
@@ -3467,16 +3429,8 @@ app.get("/api/sdr/inbox/overview", async (req, res) => {
       });
     }
 
-    // Flag manually-handled threads so needsReply() drops them from the badge/count. We keep
-    // showing the row (it stays in the inbox list), just no longer as "needs reply".
-    const replyIds = replyThreads.map((t) => t.id).filter(Boolean);
-    if (replyIds.length) {
-      const { rows: handledRows } = await pool.query(
-        `SELECT thread_id, mailbox_email, handled_at FROM sdr_inbox_handled WHERE thread_id = ANY($1)`,
-        [replyIds],
-      );
-      applyInboxHandled(replyThreads, handledRows, classifyInbound);
-    }
+    // Handled threads and the Needs-reply triage (old, automatic, no-action, answered later).
+    await markReplyState(pool, replyThreads, { classifyInbound });
 
     const threads = [...replyThreads, ...sendItems]
       .sort((a, b) => (Date.parse(b.receivedAt || b.date || "") || 0) - (Date.parse(a.receivedAt || a.date || "") || 0));
@@ -7596,6 +7550,8 @@ registerSdrHealthRoutes(app, {
   pool,
   resolveVisibleMailboxes: async (user) => (await visibleMailboxes(user)).map(mailbox => mailbox.email),
   inboxReads: (mailboxes) => inboxReadHealth(mailboxes),
+  // Features that are off are not listed on System checks (their last runs are weeks old).
+  hiddenJobs: () => [...(sdrFeatures().linkedin ? [] : ["linkedin"]), ...(bidInviteConfig().mode === "off" ? ["bid_invites"] : [])],
 });
 registerSdrOperationsRoutes(app, {
   pool,
@@ -7607,6 +7563,14 @@ registerSdrOrderReconciliationRoutes(app, { pool, companyId: process.env.SDR_CRM
 const linkedinMode=['observe','dry_run','live'].includes(process.env.SDR_LINKEDIN_MODE)?process.env.SDR_LINKEDIN_MODE:'disabled';
 const linkedinAccountId=process.env.SDR_LINKEDIN_ACCOUNT_ID||null;
 const linkedinHostedEnabled=process.env.SDR_LINKEDIN_HOSTED_AUTH_ENABLED==='true';
+// Which optional features are switched on, for the app to hide tabs and checks that would only
+// show errors (LinkedIn is off unless SDR_LINKEDIN_MODE or hosted sign-in is set).
+function sdrFeatures(){return {linkedin:linkedinMode!=='disabled'||linkedinHostedEnabled};}
+app.get("/api/sdr/features",(req,res)=>{
+  res.set("Cache-Control","no-store");
+  if(!req.sdrUser?.sub)return res.status(401).json({error:"Unauthorized"});
+  return res.json(sdrFeatures());
+});
 const linkedinConfigured=linkedinAccountId&&process.env.SDR_LINKEDIN_API_KEY&&process.env.SDR_LINKEDIN_DSN&&process.env.SDR_CRM_COMPANY_ID==='13105180';
 const linkedinClient=linkedinConfigured&&(linkedinMode!=='disabled'||linkedinHostedEnabled)?createLinkedinClient({baseUrl:process.env.SDR_LINKEDIN_DSN,apiKey:process.env.SDR_LINKEDIN_API_KEY,accountId:linkedinAccountId,allowWrites:linkedinMode==='live'&&process.env.SDR_LINKEDIN_ALLOW_WRITES==='true',allowHostedAuth:linkedinHostedEnabled,onRead:()=>chargeLinkedinRead({pool,companyId:'13105180',accountId:linkedinAccountId})}):null;
 // Derek's prospect lanes (2026-11-03): the retired Pipedrive/AGC/LBA path is not wired. Research

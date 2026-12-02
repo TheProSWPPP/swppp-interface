@@ -3,7 +3,7 @@ import { Building2, Mail } from "lucide-react";
 import OperatorWorkspace from "./OperatorWorkspace";
 import MsgpCopyView from "./MsgpCopyView";
 import {
-  getPermitSettings, patchPermitSettings, patchPermitMailbox,
+  getPermitSettings, patchPermitSettings, patchPermitMailbox, permitDataDate,
   type PermitSettings, type PermitMailbox,
 } from "../../lib/permitApi";
 
@@ -13,10 +13,11 @@ export default function PermitsTab({ pushToast }: { pushToast?: (m: string, k?: 
   const [sub, setSub] = useState<PermitSub>("leads");
   const [settings, setSettings] = useState<PermitSettings | null>(null);
   const [mailboxes, setMailboxes] = useState<PermitMailbox[]>([]);
+  const [dataAge, setDataAge] = useState<{ asOf: string | null; pulled: string | null }>({ asOf: null, pulled: null });
 
   useEffect(() => {
     getPermitSettings()
-      .then((d) => { setSettings(d.settings); setMailboxes(d.mailboxes); })
+      .then((d) => { setSettings(d.settings); setMailboxes(d.mailboxes); setDataAge({ asOf: permitDataDate(d.dataAsOf), pulled: permitDataDate(d.pulledAt) }); })
       .catch(() => pushToast?.("Couldn't load permit settings", "error"));
   }, []);
 
@@ -44,6 +45,12 @@ export default function PermitsTab({ pushToast }: { pushToast?: (m: string, k?: 
 
   return (
     <div className="space-y-4">
+      {dataAge.asOf && (
+        <p className="text-xs text-slate-500">
+          Data from {dataAge.asOf}{dataAge.pulled && dataAge.pulled !== dataAge.asOf ? ` (permit list pulled ${dataAge.pulled})` : ""}.
+          The permit list is imported, not live.
+        </p>
+      )}
       {settings && (
         <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
           <div>

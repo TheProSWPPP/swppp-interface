@@ -10,3 +10,10 @@ export function autoSendQueueNote(settings:Pick<SdrSettings,'auto_outreach_enabl
     return `Auto-outreach is set to "Draft to Queue", so new drafts wait here until someone sends or skips them.`;
   return null;
 }
+
+// The automatic sender's pacing for uncertain (catch-all / unknown) addresses. It only holds
+// automatic sends; a rep's own click is not paced (verifiedSoft in server.js is machine-only),
+// so the Queue says "Waiting for batch" and keeps the send button.
+export function softBatchCategory(category:string|null|undefined) {
+  return category==='soft_cap_reached'||category==='soft_bounce_guard';
+}
