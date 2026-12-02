@@ -692,8 +692,16 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
       const qi = hash.indexOf("?");
       const params = new URLSearchParams(qi === -1 ? "" : hash.slice(qi + 1));
       const inboxLead = params.get("inboxLead");
-      if (!inboxLead) { generation++; setInboxLinkNotice(null); return; }
       const thread = params.get("thread"), mailbox = params.get("mailbox");
+      if (!inboxLead) {
+        generation++; setInboxLinkNotice(null);
+        // Reply with no matched project yet: #/sdr?tab=inbox&thread=<id>&mailbox=<box> opens that conversation.
+        if (thread && mailbox) {
+          window.history.replaceState(null, "", hash.slice(0, qi));
+          goInbox({ threadId: thread, mailbox });
+        }
+        return;
+      }
       const pin = thread && mailbox ? { thread, mailbox } : null;
       const request = ++generation;
       setInboxLinkNotice(null);
