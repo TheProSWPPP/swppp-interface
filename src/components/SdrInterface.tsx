@@ -66,7 +66,7 @@ import {
 import { cn } from "../utils";
 import { inboxCoverageSummary } from "./sdr/inboxReadStatus";
 import { displayTitle } from "../lib/displayText";
-import { autoSendQueueNote } from "./sdr/queueNotes";
+import { autoSendQueueNote, softBatchCategory } from "./sdr/queueNotes";
 import { mailboxStatus, healthScoreText } from "./sdr/mailboxDisplay";
 import { failureSupersededByLaterEmail } from "./sdr/leadBadges";
 
@@ -594,6 +594,9 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
   // Deep-link from Pipedrive: open this lead's drawer at the console level.
   const [deepLeadId, setDeepLeadId] = useState<string | null>(() => readLeadParam());
   const [inboxLinkNotice,setInboxLinkNotice]=useState<string|null>(null);
+  // LinkedIn stays hidden until the server says it is switched on (it is off in production).
+  const [linkedinOn,setLinkedinOn]=useState(false);
+  useEffect(()=>{let live=true;sdrApi.features().then(f=>{if(live)setLinkedinOn(f?.linkedin===true);},()=>{});return()=>{live=false;};},[]);
   useEffect(() => {
     const onHash = () => setDeepLeadId(readLeadParam());
     window.addEventListener("hashchange", onHash);
@@ -777,7 +780,7 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
       <ToastStack toasts={toasts} dismiss={dismiss} />
       <SdrWorkspace user={user} lane={lane} active={lane === "cold" ? tab : nurtureTab}
         onLaneChange={switchLane} onSignOut={onSignOut}
-        badges={{engaged:hotCount,inbox:inboxNeedsReply}}
+        badges={{engaged:hotCount,inbox:inboxNeedsReply}} hidden={linkedinOn?[]:["linkedin"]}
         notifications={<NotificationBell threads={needsReplyThreads} hotLeads={hotLeads} onOpenThread={goInbox} onOpenLead={openHotLead} />}
         onNavigate={(value) => { if(value === "queue") setQueueInitialFilter("open"); setRecentRepliesContext(null); if (lane === "cold") setTab(value as SdrTab); else { setNurtureTab(value as NurtureTab); if (value !== "automations") setDrillListId(null); } }}>
       {lane === "cold" ? (
@@ -792,7 +795,7 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
           {tab === "permits" && <PermitsTab pushToast={(m, k) => push(k ?? "success", m)} />}
           {tab === "team" && user.role === "admin" && <TeamView pushToast={push} />}
           {tab === "followups" && <CrmFollowUps onOpenLead={setDeepLeadId} isAdmin={user.role === "admin"} />}
-          {tab === "linkedin" && <LinkedinReview />}
+          {tab === "linkedin" && linkedinOn && <LinkedinReview />}
         </>
       ) : (
         <>
@@ -2660,7 +2663,12 @@ export function DraftRow({
             <div>
               Sender: <span className="font-mono">{mailbox?.email || draft.assigned_mailbox_id || "(none)"}</span>
             </div>
-            {draft.enrollment_status && draft.enrollment_status !== 'accepted' && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+            {draft.enrollment_status && draft.enrollment_status !== 'accepted' && softBatchCategory(draft.enrollment_category) && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+              <strong>Waiting for batch</strong>
+              <div>Uncertain address. Automatic sending waits until its small batch of uncertain addresses settles{draft.enrollment_status==='exhausted'?', and it has stopped retrying':''}. You can still send it yourself.</div>
+              <div>{draft.enrollment_attempts||0} automatic attempt(s){draft.enrollment_next_retry_at&&draft.enrollment_status==='pending'?` · Next check: ${new Date(draft.enrollment_next_retry_at).toLocaleString('en-US',{timeZone:'America/Chicago'})} CT`:''}</div>
+            </div>}
+            {draft.enrollment_status && draft.enrollment_status !== 'accepted' && !softBatchCategory(draft.enrollment_category) && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
               <strong>{draft.enrollment_status==='pending'?'Waiting for a safe retry':draft.enrollment_status==='running'?'Checking enrollment':draft.enrollment_status==='exhausted'?'Retry limit reached':'Needs review before sending'}</strong>
               <div>{draft.enrollment_category==='capacity'?'Sender’s daily limit reached':draft.enrollment_category==='crm_unverified'?'Pipedrive lead could not be verified':draft.enrollment_category==='enrollment_uncertain'?'The previous sending result is unconfirmed':draft.enrollment_category==='contact_changed'?'The project contact changed':draft.enrollment_category==='draft_stale'?'Draft context changed or was edited':draft.enrollment_category?.replaceAll('_',' ')}</div>
               <div>{draft.enrollment_attempts||0} attempt(s){draft.enrollment_first_attempt_at?` · First attempt ${new Date(draft.enrollment_first_attempt_at).toLocaleDateString('en-US',{timeZone:'America/Chicago'})}`:''}</div>
@@ -3165,13 +3173,15 @@ function emailFromHeader(s: string | null | undefined): string {
   return (m ? m[1] : s).trim();
 }
 
-type OverviewThread = SdrInboxThread & { mailbox: string; to?: string | null; openable?: boolean; outreached?: boolean; direction?: "in" | "out"; lastOutbound?: boolean; kind?: "sdr" | "permit"; permit?: { operator_key: string; contact_name: string | null }; handled?: boolean; attribution?: "unresolved" };
+type OverviewThread = SdrInboxThread & { mailbox: string; to?: string | null; openable?: boolean; outreached?: boolean; direction?: "in" | "out"; lastOutbound?: boolean; kind?: "sdr" | "permit"; permit?: { operator_key: string; contact_name: string | null }; handled?: boolean; attribution?: "unresolved"; quiet?: "old" | "automatic" | "no_action" | "answered" };
 
 // A thread is "waiting on us" when the lead replied and our latest message isn't the last
-// one in the thread — unless a rep manually marked it handled. Used for the Inbox badge +
-// the Needs-reply filter.
+// one in the thread — unless a rep manually marked it handled, or the server found it quiet:
+// older than 30 days, an automatic reply, a reply filed as needing no action, or answered
+// later from another mailbox (lib/sdrInboxOverview.js applyReplyTriage). Used for the Inbox
+// badge, the bell and the Needs-reply filter.
 function needsReply(t: OverviewThread): boolean {
-  return t.direction === "in" && t.openable === true && t.lastOutbound !== true && t.handled !== true && !isTeamSender(t.from);
+  return t.direction === "in" && t.openable === true && t.lastOutbound !== true && t.handled !== true && !t.quiet && !isTeamSender(t.from);
 }
 
 function nameFromHeader(s: string | null | undefined): string {
@@ -3344,6 +3354,24 @@ function InboxView({
     setShowBcc(false);
   };
 
+  // Switching mailbox or view used to leave the previous conversation open on the right.
+  const closeThread = () => {
+    openRequest.current++;
+    setOpenId(null);
+    setOpenMailbox(null);
+    setThread(null);
+    setThreadError(null);
+    resetComposer();
+  };
+  const changeView = (next: "outreach" | "mailbox") => {
+    if (next !== view) closeThread();
+    setView(next);
+  };
+  const changeMailbox = (next: string) => {
+    if (next !== mailbox) closeThread();
+    setMailbox(next);
+  };
+
   const openThread = (id: string, mb: string) => {
     const request = ++openRequest.current;
     setOpenId(id);
@@ -3497,13 +3525,13 @@ function InboxView({
       <div className="flex flex-wrap items-center gap-2">
         <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-sm">
           <button
-            onClick={() => setView("outreach")}
+            onClick={() => changeView("outreach")}
             className={cn("rounded-md px-3 py-1 font-medium", view === "outreach" ? "bg-white text-brand-700 shadow-sm" : "text-slate-500 hover:text-slate-700")}
           >
             Outreach
           </button>
           <button
-            onClick={() => setView("mailbox")}
+            onClick={() => changeView("mailbox")}
             className={cn("rounded-md px-3 py-1 font-medium", view === "mailbox" ? "bg-white text-brand-700 shadow-sm" : "text-slate-500 hover:text-slate-700")}
           >
             By mailbox
@@ -3512,7 +3540,7 @@ function InboxView({
         {view === "mailbox" && connected.length > 1 && (
           <select
             value={mailbox ?? ""}
-            onChange={(e) => setMailbox(e.target.value)}
+            onChange={(e) => changeMailbox(e.target.value)}
             className="rounded-lg border border-slate-300 px-2 py-1 text-sm"
           >
             {connected.map((a) => (

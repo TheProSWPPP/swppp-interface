@@ -14,3 +14,9 @@ it('shows current recorded classification separately from the historical action 
  const html=render({data:{...base,total:1,items:[{id:'a',kind:'match_lead',status:'pending',createdAt:'2020-01-01',updatedAt:null,retryAt:null,attempts:0,requiresReview:true,reason:'lead_unlinked',projectStatus:'unverified',currentStoredLink:'ambiguous',recordedReply:{kind:'auto',intent:'nurture',receivedAt:'2020-01-01',recordedAt:'2020-01-02'}}]}});
  expect(html).toContain('Recorded action reason');expect(html).toContain('Stored project link: ambiguous');expect(html).toContain('Stored reply classification: auto');expect(html).toContain('independent verification');expect(html).toContain('First recorded');expect(html).not.toContain('Classification recorded');
 });
+it('offers Dismiss only on an unmatched project match',()=>{
+ const item=(id:string,dismissable:boolean)=>({id,kind:'match_lead',status:'failed',createdAt:null,updatedAt:null,retryAt:null,attempts:0,requiresReview:true,reason:'lead_unlinked',projectStatus:'unverified' as const,dismissable});
+ const html=render({onDismiss:()=>{},data:{...base,total:2,items:[item('a',true),item('b',false)]}});
+ expect(html.match(/>Dismiss</g)).toHaveLength(1);
+ expect(render({data:{...base,total:1,items:[item('a',true)]}})).not.toContain('>Dismiss<');
+});

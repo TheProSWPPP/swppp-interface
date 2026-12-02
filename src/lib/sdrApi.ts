@@ -508,6 +508,9 @@ export interface SdrInboxMessage {
 export const sdrApi = {
   getUser,
 
+  // Optional features that are switched on (LinkedIn); a tab for a feature that is off is hidden.
+  features: () => sdrFetch<{ linkedin: boolean }>("/api/sdr/features"),
+
   // `require_password` mirrors the server's REQUIRE_PASSWORD env flag, which is
   // off by default. When it's off the picker stays one-click, exactly as before.
   listUsers: () =>

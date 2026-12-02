@@ -22,3 +22,9 @@ it('does not present unknown runtime health as healthy before the request comple
  expect(html).toContain('Checking the latest runs');
  expect(html).not.toContain('Up to date');
 });
+it('hides a switched-off feature tab and keeps the Follow-ups separator',()=>{
+ const html=renderToStaticMarkup(createElement(SdrWorkspace,{...base,hidden:['linkedin']}));
+ expect(html).not.toContain('>LinkedIn<');expect(html).toContain('>Follow-ups<');
+ expect(html).toMatch(/sdr-nav-separated"><button[^>]*>.*?Follow-ups/);
+ expect(renderToStaticMarkup(createElement(SdrWorkspace,base))).toContain('>LinkedIn<');
+});
