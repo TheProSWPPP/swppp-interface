@@ -394,8 +394,25 @@ export function pipedriveLeadUrl(leadId: string): string {
   return `https://proswpppllc.pipedrive.com/leads/inbox/${leadId}`;
 }
 
+// A session token past its expiry counts as signed out. Without this an expired token still
+// mounted the signed-in app, which consumed an emailed deep link (#/sdr?inboxLead=… or
+// ?thread=…) before the first API call bounced to the name picker, so the link landed on the
+// dashboard after sign-in. Treating it as expired up front keeps the link for after sign-in.
+export function tokenExpired(token: string, nowMs: number = Date.now()): boolean {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return true;
+    const json = atob(part.replace(/-/g, "+").replace(/_/g, "/").padEnd(Math.ceil(part.length / 4) * 4, "="));
+    const exp = JSON.parse(json)?.exp;
+    return typeof exp === "number" && exp * 1000 <= nowMs + 30_000;
+  } catch {
+    return true;
+  }
+}
+
 export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  const token = localStorage.getItem(TOKEN_KEY);
+  return token && !tokenExpired(token) ? token : null;
 }
 
 export function getUser(): SdrUser | null {

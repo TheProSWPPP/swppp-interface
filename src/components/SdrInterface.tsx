@@ -693,6 +693,12 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
       const params = new URLSearchParams(qi === -1 ? "" : hash.slice(qi + 1));
       const inboxLead = params.get("inboxLead");
       const thread = params.get("thread"), mailbox = params.get("mailbox");
+      // Session expired while this tab was open: sign in first and keep the link in the URL,
+      // so it opens after sign-in instead of being consumed by a request that will be refused.
+      if ((inboxLead || (thread && mailbox)) && !getToken()) {
+        window.dispatchEvent(new Event("sdr-session-expired"));
+        return;
+      }
       if (!inboxLead) {
         generation++; setInboxLinkNotice(null);
         // Reply with no matched project yet: #/sdr?tab=inbox&thread=<id>&mailbox=<box> opens that conversation.

@@ -2609,13 +2609,33 @@ app.get("/api/sdr/leads/:leadId/detail", async (req, res) => {
       return res.status(404).json({ error: "Lead not found" });
     }
     const { rows: leadRows } = await pool.query(
+      // Outreach sent through Apollo is recorded in sdr_sends and sdr_message_facts, never in
+      // sdr_outreach_log or Pipedrive's synced mail time. Reading only those two made the drawer
+      // say "Not contacted / Not outreached / Never" for leads we had emailed (733 such leads on
+      // 2026-12-02), so the drawer also reads our own send records.
       `SELECT s.*,
-              CASE WHEN s.last_outgoing_mail_time IS NULL THEN NULL
-                   ELSE FLOOR(EXTRACT(EPOCH FROM (NOW() - s.last_outgoing_mail_time)) / 86400)::int END AS days_since_outgoing,
+              CASE WHEN GREATEST(s.last_outgoing_mail_time, cf.last_out) IS NULL THEN NULL
+                   ELSE FLOOR(EXTRACT(EPOCH FROM (NOW() - GREATEST(s.last_outgoing_mail_time, cf.last_out))) / 86400)::int END AS days_since_outgoing,
               ob.outreached_by, ob.outreached_status, ob.initiated_by,
-              ol.sent_at AS outreach_sent_at, ol.source AS outreach_source,
-              ol.sender_name AS outreach_sender_name, ol.sender_email AS outreach_sender_email
+              CASE WHEN lf.occurred_at IS NOT NULL AND (ol.sent_at IS NULL OR lf.occurred_at > ol.sent_at) THEN lf.occurred_at ELSE ol.sent_at END AS outreach_sent_at,
+              CASE WHEN lf.occurred_at IS NOT NULL AND (ol.sent_at IS NULL OR lf.occurred_at > ol.sent_at) THEN lf.provider ELSE ol.source END AS outreach_source,
+              CASE WHEN lf.occurred_at IS NOT NULL AND (ol.sent_at IS NULL OR lf.occurred_at > ol.sent_at) THEN NULL ELSE ol.sender_name END AS outreach_sender_name,
+              CASE WHEN lf.occurred_at IS NOT NULL AND (ol.sent_at IS NULL OR lf.occurred_at > ol.sent_at) THEN lf.mailbox_email ELSE ol.sender_email END AS outreach_sender_email,
+              snd.send_status, snd.send_sequence_id
        FROM sdr_lead_state s
+       LEFT JOIN LATERAL (
+         SELECT status AS send_status, apollo_sequence_id AS send_sequence_id FROM sdr_sends
+         WHERE pipedrive_lead_id = s.pipedrive_lead_id ORDER BY sent_at DESC NULLS LAST LIMIT 1
+       ) snd ON TRUE
+       LEFT JOIN LATERAL (
+         SELECT occurred_at, provider, mailbox_email FROM sdr_message_facts
+         WHERE pipedrive_lead_id = s.pipedrive_lead_id AND direction = 'out' AND link_status = 'verified' AND NOT is_test
+         ORDER BY occurred_at DESC LIMIT 1
+       ) lf ON TRUE
+       LEFT JOIN LATERAL (
+         SELECT MAX(occurred_at) AS last_out FROM sdr_message_facts
+         WHERE s.person_email IS NOT NULL AND lower(prospect_email) = lower(s.person_email) AND direction = 'out' AND NOT is_test
+       ) cf ON TRUE
        LEFT JOIN LATERAL (
          SELECT COALESCE(u.display_name, u.username) AS outreached_by, d.status AS outreached_status, d.initiated_by
          FROM sdr_drafts d LEFT JOIN sdr_users u ON u.id = d.assigned_user_id
