@@ -1,3 +1,4 @@
+import { isTeamSender } from "./sdr/teamSender";
 import {DraftReplacementReview} from './sdr/DraftReplacementReview';
 import {previewEmailDocument, firstTouchPreview} from '../lib/sdrPreviewEmail';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -3170,7 +3171,7 @@ type OverviewThread = SdrInboxThread & { mailbox: string; to?: string | null; op
 // one in the thread — unless a rep manually marked it handled. Used for the Inbox badge +
 // the Needs-reply filter.
 function needsReply(t: OverviewThread): boolean {
-  return t.direction === "in" && t.openable === true && t.lastOutbound !== true && t.handled !== true;
+  return t.direction === "in" && t.openable === true && t.lastOutbound !== true && t.handled !== true && !isTeamSender(t.from);
 }
 
 function nameFromHeader(s: string | null | undefined): string {
@@ -3545,7 +3546,9 @@ function InboxView({
           )}
         </button>
         <div className="ml-auto flex flex-wrap gap-2">
-          {view === "mailbox" && mailbox && connected.some(account => account.email === mailbox) && (
+          {/* Offer a reconnect only when this mailbox actually failed to read (not on a Google rate limit). */}
+          {view === "mailbox" && mailbox && connected.some(account => account.email === mailbox) &&
+            coverage?.mailboxes.some((box) => box.mailbox.toLowerCase() === mailbox.toLowerCase() && box.status === "error" && box.issue !== "google_limit") && (
             <button
               onClick={() => connect(mailbox)}
               className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-brand-300 bg-brand-50 px-3 py-2 text-sm font-medium text-brand-700 hover:bg-brand-100"

@@ -9,7 +9,7 @@ export function mailboxReadNote(box:InboxMailboxCoverage) {
   const copyFrom=chicagoTime(box.checkedAt),retry=chicagoTime(box.retryAt);
   switch(box.status){
     case 'complete':return null;
-    case 'limited':return `${box.mailbox}: showing its newest 100 conversations.`;
+    case 'limited':return `${box.mailbox} has more than 100 conversations, so only its newest 100 are loaded.`;
     case 'disconnected':return `${box.mailbox}: not connected.`;
     case 'stale':return box.issue==='google_limit'
       ?`${box.mailbox}: Google paused reading for a minute. Showing the copy from ${copyFrom||'earlier'}${retry?`; it updates again after ${retry}`:''}.`
@@ -25,9 +25,10 @@ export function inboxCoverageSummary(coverage:InboxCoverage|null|undefined) {
   const notes=coverage.mailboxes.map(mailboxReadNote).filter((note):note is string=>Boolean(note));
   if(!notes.length)return null;
   const problem=coverage.mailboxes.some(box=>box.status==='stale'||box.status==='error');
+  const shown=coverage.mailboxes.filter(box=>box.status!=='disconnected').length;
   return {
     tone:problem?'warning' as const:'info' as const,
-    headline:problem?'Some mailboxes could not be read just now. Needs-reply counts only cover the conversations shown.':'Older conversations are not loaded. Needs-reply counts only cover the conversations shown.',
+    headline:problem?'Some mailboxes could not be read just now. Needs reply only counts the conversations shown.':`Showing all ${shown} mailbox${shown===1?'':'es'}. Needs reply only counts the conversations loaded.`,
     notes,
   };
 }

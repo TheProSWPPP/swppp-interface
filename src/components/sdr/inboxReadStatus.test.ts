@@ -4,7 +4,7 @@ import {mailboxReadNote,inboxCoverageSummary,liveReadIssue,liveReadSentence} fro
 it('explains each mailbox read state in plain words, never raw status keys',()=>{
   const at='2026-10-26T20:41:00Z',retry='2026-10-26T20:43:00Z';
   expect(mailboxReadNote({mailbox:'a@x.co',status:'complete'})).toBeNull();
-  expect(mailboxReadNote({mailbox:'a@x.co',status:'limited'})).toBe('a@x.co: showing its newest 100 conversations.');
+  expect(mailboxReadNote({mailbox:'a@x.co',status:'limited'})).toBe('a@x.co has more than 100 conversations, so only its newest 100 are loaded.');
   expect(mailboxReadNote({mailbox:'a@x.co',status:'stale',issue:'google_limit',checkedAt:at,retryAt:retry})).toBe('a@x.co: Google paused reading for a minute. Showing the copy from 3:41 PM CT; it updates again after 3:43 PM CT.');
   expect(mailboxReadNote({mailbox:'a@x.co',status:'error',issue:'google_limit',retryAt:retry})).toContain('Trying again after 3:43 PM CT');
   expect(mailboxReadNote({mailbox:'a@x.co',status:'error',issue:'read_failed'})).toContain('reconnect this mailbox');
@@ -13,7 +13,7 @@ it('explains each mailbox read state in plain words, never raw status keys',()=>
 
 it('only warns when a mailbox could not be read; a long inbox is information',()=>{
   expect(inboxCoverageSummary({complete:true,mailboxes:[]})).toBeNull();
-  expect(inboxCoverageSummary({complete:false,mailboxes:[{mailbox:'a@x.co',status:'complete'},{mailbox:'b@x.co',status:'limited'}]})).toMatchObject({tone:'info',notes:['b@x.co: showing its newest 100 conversations.']});
+  expect(inboxCoverageSummary({complete:false,mailboxes:[{mailbox:'a@x.co',status:'complete'},{mailbox:'b@x.co',status:'limited'}]})).toMatchObject({tone:'info',headline:'Showing all 2 mailboxes. Needs reply only counts the conversations loaded.',notes:['b@x.co has more than 100 conversations, so only its newest 100 are loaded.']});
   expect(inboxCoverageSummary({complete:false,mailboxes:[{mailbox:'b@x.co',status:'stale',issue:'google_limit'}]})?.tone).toBe('warning');
 });
 
