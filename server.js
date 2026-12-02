@@ -3262,7 +3262,7 @@ app.get("/api/sdr/leads/:leadId/thread", async (req, res) => {
           WHERE link_status = 'verified' AND thread_id IS NOT NULL
          UNION ALL
          SELECT thread_id, lower(mailbox_email), pipedrive_lead_id, occurred_at FROM sdr_message_facts
-          WHERE provider = 'gmail' AND link_status = 'verified' AND NOT is_test AND thread_id IS NOT NULL)
+          WHERE provider IN ('gmail', 'apollo') AND link_status = 'verified' AND NOT is_test AND thread_id IS NOT NULL)
        SELECT e.mailbox, e.thread_id, MAX(e.at) last FROM evidence e
         WHERE e.pipedrive_lead_id = $1 AND NOT EXISTS (SELECT 1 FROM evidence o
           WHERE o.thread_id = e.thread_id AND o.mailbox = e.mailbox AND o.pipedrive_lead_id IS DISTINCT FROM $1)
