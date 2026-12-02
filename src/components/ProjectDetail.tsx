@@ -7,6 +7,7 @@ import { orderFiles, documentReviewNote } from "../orderFiles";
 import {changedProjectFields,reconcileProjectSave,preserveDirtyBaseline,type ProjectSaver} from '../projectPersistence';
 import { useState, useEffect, useRef } from "react";
 import type { Project } from "../data";
+import { isOrderOptionSelected } from "../orderOptions";
 import { finishBeforeStart, formatDueDate } from "../documentQueue";
 import { OrderLookupWarnings, OrderReviewStatus } from './OrderReviewStatus';
 import { getOrderEnvironmentReview, recordedAreaText, hasRecordedAcreage, invalidateChangedPlanVerification, guardPlanVerification, orderActionConfirmation, planSourcesChanged } from '../orderReview';
@@ -675,7 +676,7 @@ export default function ProjectDetail({
                       <Zap className="h-3.5 w-3.5" />
                     </span>
                   )}
-                  {project.needHardCopy === "yes" && (
+                  {isOrderOptionSelected(project.needHardCopy) && (
                     <span
                       className="p-1 rounded-full bg-amber-50 text-amber-600 border border-amber-100 shadow-sm"
                       title="Hard Copy Needed"
@@ -683,7 +684,7 @@ export default function ProjectDetail({
                       <Printer className="h-3.5 w-3.5" />
                     </span>
                   )}
-                  {project.certifiedInspection === "yes" && (
+                  {isOrderOptionSelected(project.certifiedInspection) && (
                     <span
                       className="p-1 rounded-full bg-blue-50 text-blue-600 border border-blue-100 shadow-sm"
                       title="Certified Inspection Required"
@@ -691,7 +692,7 @@ export default function ProjectDetail({
                       <ShieldCheck className="h-3.5 w-3.5" />
                     </span>
                   )}
-                  {project.eportalAccess === "yes" && (
+                  {isOrderOptionSelected(project.eportalAccess) && (
                     <span
                       className="p-1 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-100 shadow-sm"
                       title="E-Portal Access Required"

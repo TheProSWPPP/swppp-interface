@@ -12,6 +12,7 @@ import {
   type DocumentGroup,
 } from "../documentQueue";
 import type { Project } from "../data";
+import { isOrderOptionSelected } from "../orderOptions";
 import {
   Calendar,
   AlertCircle,
@@ -288,19 +289,19 @@ export default function ProjectList({
                             24hr Turnaround
                           </span>
                         )}
-                        {project.needHardCopy === "yes" && (
+                        {isOrderOptionSelected(project.needHardCopy) && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-[10px] font-bold text-amber-700 border border-amber-100 uppercase tracking-wider">
                             <Printer className="h-3 w-3" />
                             Hard Copy
                           </span>
                         )}
-                        {project.certifiedInspection === "yes" && (
+                        {isOrderOptionSelected(project.certifiedInspection) && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-[10px] font-bold text-blue-700 border border-blue-100 uppercase tracking-wider">
                             <ShieldCheck className="h-3 w-3" />
                             Certified
                           </span>
                         )}
-                        {project.eportalAccess === "yes" && (
+                        {isOrderOptionSelected(project.eportalAccess) && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-100 uppercase tracking-wider">
                             <Globe className="h-3 w-3" />
                             E-Portal
