@@ -6,8 +6,9 @@ import {createApprovalObservationRecorder} from './lib/sdrApprovalObservations.j
 import {registerApprovalObservationHealth} from './lib/sdrApprovalObservationHealth.js';
 import {registerSdrPreparationEvidenceRoutes} from './lib/sdrPreparationEvidenceRoutes.js';
 import {registerSdrOperationsSnapshotRoutes} from './lib/sdrOperationsSnapshotRoutes.js';
-import { readInboxPages, inboxLeadEvidence, sharedInboxReadCache, isGmailQuotaError, invalidateInboxMailbox, inboxReadHealth, matchReplyThreads, markReplyState } from './lib/sdrInboxOverview.js';
+import { readInboxPages, inboxLeadEvidence, sharedInboxReadCache, isGmailQuotaError, invalidateInboxMailbox, inboxReadHealth, matchReplyThreads, markReplyState, applyComConversationSafely } from './lib/sdrInboxOverview.js';
 import { buildEngagementSummary } from './lib/sdrEngagementSummary.js';
+import { comMessagesForThread, interleave } from './lib/sdrComConversation.js';
 // BEGIN OBSERVATION ADDITION
 import { registerWorkspaceOverviewRoutes } from './lib/workspaceOverviewRoutes.js';
 import { createPipedriveObservationClient } from './lib/pipedriveObservationClient.js';
@@ -3083,13 +3084,17 @@ app.get("/api/sdr/inbox/threads", async (req, res) => {
     // mail used to carry it).
     const { replyThreads } = await matchReplyThreads(pool, listed, req.sdrUser, evidence,
       { companyId: process.env.SDR_CRM_COMPANY_ID, classifyInbound, parseEmailAddr });
-    await markReplyState(pool, replyThreads, { classifyInbound });
+    await markReplyState(pool, replyThreads, { classifyInbound, user: req.sdrUser, companyId: process.env.SDR_CRM_COMPANY_ID,
+      visibleMailboxes: (await visibleMailboxes(req.sdrUser)).map(v => v.email) });
     const replies = new Map(replyThreads.map(t => [t.id, t]));
     const threads = listed.map(t => {
       if (replies.has(t.id)) return replies.get(t.id);
       const lead = evidence.get(`${mailbox.toLowerCase()}:${t.id}`);
       return { ...t, lead: lead ? {lead_id:lead.pipedrive_lead_id,lead_title:lead.lead_title} : null };
     });
+    // Other threads show their .com last activity too (they are not replies, so no Needs reply).
+    await applyComConversationSafely(pool, threads.filter(t => !replies.has(t.id)), { companyId: process.env.SDR_CRM_COMPANY_ID,
+      user: req.sdrUser, visibleMailboxes: (await visibleMailboxes(req.sdrUser)).map(v => v.email) });
     res.json({ mailbox, threads, coverage: {complete:!page.nextPageToken,mailboxes:[{mailbox,status:page.nextPageToken?"limited":"complete"}]} });
   } catch (e) {
     if (isGmailQuotaError(e)) return res.status(429).json({ error: "Google is limiting how fast this mailbox can be read. Try again in a minute." });
@@ -3105,7 +3110,16 @@ app.get("/api/sdr/inbox/threads/:id", async (req, res) => {
     const token = await accessTokenForMailbox(mailbox);
     const thread = await gmailInbox.getThread(token, req.params.id);
     gmailInbox.markThreadRead(token, req.params.id).catch(() => {});
-    res.json({ mailbox, ...thread });
+    // Replies staff sent or received on their @proswppp.com mailboxes (via the Pipedrive mail
+    // sync), interleaved by time. A failure here never blocks the Gmail thread.
+    let com = [];
+    try {
+      const companyId = process.env.SDR_CRM_COMPANY_ID;
+      const lead = (await inboxLeadEvidence(pool, [{ id: req.params.id, mailbox }], req.sdrUser, companyId)).get(`${mailbox.toLowerCase()}:${req.params.id}`);
+      com = await comMessagesForThread(pool, thread, { mailbox, companyId, user: req.sdrUser, leadId: lead?.pipedrive_lead_id || null,
+        visibleMailboxes: (await visibleMailboxes(req.sdrUser)).map(v => v.email), pipedrive: process.env.PIPEDRIVE_API_TOKEN ? pipedriveClient : null });
+    } catch (e) { console.error("[inbox-thread] .com messages unavailable:", e.message); }
+    res.json({ mailbox, ...thread, messages: interleave(thread.messages || [], com) });
   } catch (e) {
     if (isGmailQuotaError(e)) return res.status(429).json({ error: "Google is limiting how fast this mailbox can be read. Try again in a minute." });
     res.status(e.status || 500).json({ error: e.message });
@@ -3429,8 +3443,10 @@ app.get("/api/sdr/inbox/overview", async (req, res) => {
       });
     }
 
-    // Handled threads and the Needs-reply triage (old, automatic, no-action, answered later).
-    await markReplyState(pool, replyThreads, { classifyInbound });
+    // .com messages via Pipedrive, handled threads and the Needs-reply triage (old, automatic,
+    // no-action, answered later).
+    await markReplyState(pool, replyThreads, { classifyInbound, user: req.sdrUser, companyId: process.env.SDR_CRM_COMPANY_ID,
+      visibleMailboxes: vis.map(v => v.email) });
 
     const threads = [...replyThreads, ...sendItems]
       .sort((a, b) => (Date.parse(b.receivedAt || b.date || "") || 0) - (Date.parse(a.receivedAt || a.date || "") || 0));
