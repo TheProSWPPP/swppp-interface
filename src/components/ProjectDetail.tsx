@@ -139,7 +139,7 @@ export default function ProjectDetail({
       return true;
     } catch (error) {
       const failure = error as Error & {conflicts?: string[]; project?: Project};
-      setSaveError(failure.conflicts?.length ? `Changed by someone else: ${failure.conflicts.join(", ")}. Your edits are kept.` : "Save failed. Your edits are kept.");
+      setSaveError(failure.conflicts?.length ? `Changed by someone else: ${failure.conflicts.join(", ")}. Your edits are kept.` : failure.message.startsWith("State check failed:") ? failure.message : "Save failed. Your edits are kept.");
       setConflictProject(failure.project || null);
       return false;
     } finally {
