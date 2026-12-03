@@ -6,7 +6,7 @@ import {createApprovalObservationRecorder} from './lib/sdrApprovalObservations.j
 import {registerApprovalObservationHealth} from './lib/sdrApprovalObservationHealth.js';
 import {registerSdrPreparationEvidenceRoutes} from './lib/sdrPreparationEvidenceRoutes.js';
 import {registerSdrOperationsSnapshotRoutes} from './lib/sdrOperationsSnapshotRoutes.js';
-import { readInboxPages, inboxLeadEvidence, sharedInboxReadCache, isGmailQuotaError, invalidateInboxMailbox, inboxReadHealth, matchReplyThreads, markReplyState, applyComConversationSafely, storedComReplyThreads } from './lib/sdrInboxOverview.js';
+import { readInboxPages, inboxLeadEvidence, sharedInboxReadCache, isGmailQuotaError, invalidateInboxMailbox, inboxReadHealth, matchReplyThreads, markReplyState, applyComConversationSafely, storedComReplyThreads, createInboxMetadataStore } from './lib/sdrInboxOverview.js';
 import { buildEngagementSummary } from './lib/sdrEngagementSummary.js';
 import { comMessagesForThread, interleave } from './lib/sdrComConversation.js';
 // BEGIN OBSERVATION ADDITION
@@ -560,6 +560,8 @@ app.use((req, res, next) => {
 // Database connection
 // Railway automatically provides DATABASE_URL
 const pool = createDatabasePool(process.env.DATABASE_URL);
+// Inbox thread metadata survives a restart, so the first overview read does not re-read every thread.
+if (process.env.DATABASE_URL) sharedInboxReadCache.store = createInboxMetadataStore(pool);
 // Apollo poll: a first email Apollo refused to send gets one "Email not sent" note on the lead.
 // When the refusal was a false invalid-MX one on an open project, a rep is also asked to email
 // the person by hand (lib/sdrSendReconcile.js raiseRefusedSendTask).
@@ -3394,7 +3396,7 @@ app.get("/api/sdr/inbox/overview", async (req, res) => {
     // read. A failure leaves the overview as it was.
     try {
       const older = await storedComReplyThreads(pool, all, { mailboxes: boxes, user: req.sdrUser, companyId: process.env.SDR_CRM_COMPANY_ID,
-        visibleMailboxes: vis.map(v => v.email), classifyInbound, parseEmailAddr });
+        visibleMailboxes: vis.map(v => v.email), classifyInbound, parseEmailAddr, pipedrive: process.env.PIPEDRIVE_API_TOKEN ? pipedriveClient : null });
       replyThreads.push(...older.replyThreads);
       for (const id of older.repliedLeads) repliedLeads.add(id);
       for (const key of older.repliedOps) repliedOps.add(key);
