@@ -1578,7 +1578,7 @@ if (process.env.DATABASE_URL && process.env.PIPEDRIVE_API_TOKEN && ['dry_run','l
   const reminderNotify=createInternalReminderNotifier({gmail:gmailInbox,getToken:accessTokenForMailbox});
   const runInternalReminders=()=>runInternalReplyReminders(pool,{mode:process.env.SDR_INTERNAL_REMINDERS_MODE,companyId:process.env.SDR_CRM_COMPANY_ID,
     since:process.env.SDR_INTERNAL_REMINDERS_SINCE,seedTaskIds:String(process.env.SDR_INTERNAL_REMINDERS_SEED_TASKS||'').split(',').filter(Boolean),
-    derekUserId:process.env.SDR_INTERNAL_REMINDERS_DEREK_USER_ID,client:reminderClient,notify:reminderNotify,clock:()=>new Date()})
+    client:reminderClient,notify:reminderNotify,clock:()=>new Date()})
     .then(({plans,...counts})=>console.log('[internal-reply-reminders]',JSON.stringify({...counts,planned:plans.length})))
     .catch(()=>console.error('[internal-reply-reminders] run failed; no blind retry'));
   setTimeout(()=>{void runInternalReminders();setInterval(()=>void runInternalReminders(),30*60*1000);},11*60*1000);
