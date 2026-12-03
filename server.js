@@ -6,7 +6,7 @@ import {createApprovalObservationRecorder} from './lib/sdrApprovalObservations.j
 import {registerApprovalObservationHealth} from './lib/sdrApprovalObservationHealth.js';
 import {registerSdrPreparationEvidenceRoutes} from './lib/sdrPreparationEvidenceRoutes.js';
 import {registerSdrOperationsSnapshotRoutes} from './lib/sdrOperationsSnapshotRoutes.js';
-import { readInboxPages, inboxLeadEvidence, sharedInboxReadCache, isGmailQuotaError, invalidateInboxMailbox, inboxReadHealth, matchReplyThreads, markReplyState, applyComConversationSafely } from './lib/sdrInboxOverview.js';
+import { readInboxPages, inboxLeadEvidence, sharedInboxReadCache, isGmailQuotaError, invalidateInboxMailbox, inboxReadHealth, matchReplyThreads, markReplyState, applyComConversationSafely, storedComReplyThreads } from './lib/sdrInboxOverview.js';
 import { buildEngagementSummary } from './lib/sdrEngagementSummary.js';
 import { comMessagesForThread, interleave } from './lib/sdrComConversation.js';
 // BEGIN OBSERVATION ADDITION
@@ -3390,6 +3390,15 @@ app.get("/api/sdr/inbox/overview", async (req, res) => {
     const exactLeads = await inboxLeadEvidence(pool, all, req.sdrUser, process.env.SDR_CRM_COMPANY_ID);
     const { replyThreads, repliedLeads, repliedOps } = await matchReplyThreads(pool, all, req.sdrUser, exactLeads,
       { companyId: process.env.SDR_CRM_COMPANY_ID, classifyInbound, parseEmailAddr });
+    // Older .co threads with a recent .com message (via Pipedrive), from stored data only: no Gmail
+    // read. A failure leaves the overview as it was.
+    try {
+      const older = await storedComReplyThreads(pool, all, { mailboxes: boxes, user: req.sdrUser, companyId: process.env.SDR_CRM_COMPANY_ID,
+        visibleMailboxes: vis.map(v => v.email), classifyInbound, parseEmailAddr });
+      replyThreads.push(...older.replyThreads);
+      for (const id of older.repliedLeads) repliedLeads.add(id);
+      for (const key of older.repliedOps) repliedOps.add(key);
+    } catch (e) { console.error('[inbox] older .com threads unavailable:', e.message); }
 
     // 2) Recent SENDS from our own send records (reliable; no warmup noise). A lead/operator
     //    that already has a reply above is shown as that thread, not duplicated as a send row.
