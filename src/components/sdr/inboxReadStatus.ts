@@ -28,7 +28,7 @@ export function inboxCoverageSummary(coverage:InboxCoverage|null|undefined) {
   const shown=coverage.mailboxes.filter(box=>box.status!=='disconnected').length;
   return {
     tone:problem?'warning' as const:'info' as const,
-    headline:problem?'Some mailboxes could not be read just now. Needs reply only counts the conversations shown.':`Showing all ${shown} mailbox${shown===1?'':'es'}. Needs reply only counts the conversations loaded.`,
+    headline:problem?'Some mailboxes could not be read just now. Needs reply only counts the conversations shown.':`Showing all ${shown} mailbox${shown===1?'':'es'}. Needs reply covers each mailbox's newest 100 conversations, plus older ones the customer answered at a .com address in the last 30 days.`,
     notes,
   };
 }

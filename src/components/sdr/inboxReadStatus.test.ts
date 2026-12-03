@@ -13,7 +13,7 @@ it('explains each mailbox read state in plain words, never raw status keys',()=>
 
 it('only warns when a mailbox could not be read; a long inbox is information',()=>{
   expect(inboxCoverageSummary({complete:true,mailboxes:[]})).toBeNull();
-  expect(inboxCoverageSummary({complete:false,mailboxes:[{mailbox:'a@x.co',status:'complete'},{mailbox:'b@x.co',status:'limited'}]})).toMatchObject({tone:'info',headline:'Showing all 2 mailboxes. Needs reply only counts the conversations loaded.',notes:['b@x.co has more than 100 conversations, so only its newest 100 are loaded.']});
+  expect(inboxCoverageSummary({complete:false,mailboxes:[{mailbox:'a@x.co',status:'complete'},{mailbox:'b@x.co',status:'limited'}]})).toMatchObject({tone:'info',headline:"Showing all 2 mailboxes. Needs reply covers each mailbox's newest 100 conversations, plus older ones the customer answered at a .com address in the last 30 days.",notes:['b@x.co has more than 100 conversations, so only its newest 100 are loaded.']});
   expect(inboxCoverageSummary({complete:false,mailboxes:[{mailbox:'b@x.co',status:'stale',issue:'google_limit'}]})?.tone).toBe('warning');
 });
 
