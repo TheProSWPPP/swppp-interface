@@ -10,7 +10,7 @@ import type { Project } from "../data";
 import { isOrderOptionSelected } from "../orderOptions";
 import { finishBeforeStart, formatDueDate } from "../documentQueue";
 import { OrderLookupWarnings, OrderReviewStatus } from './OrderReviewStatus';
-import { getOrderEnvironmentReview, recordedAreaText, hasRecordedAcreage, invalidateChangedPlanVerification, guardPlanVerification, orderActionConfirmation, planSourcesChanged } from '../orderReview';
+import { getOrderEnvironmentReview, recordedAreaText, hasRecordedAcreage, invalidateChangedPlanVerification, guardPlanVerification, planScanCanFillArea, orderActionConfirmation, planSourcesChanged } from '../orderReview';
 import { environmentLookupReview, boundedReviewNote } from '../environmentLookupReview';
 import { prepareRetriggerSave, requestProjectRetrigger, type LookupProvenance } from '../projectRetrigger';
 import {
@@ -461,8 +461,8 @@ export default function ProjectDetail({
         };
         const filledFields: string[] = [];
 
-        // Fill if empty only — never overwrite existing data
-        if ((newVersion ? !historicalArea && !hasRecordedAcreage(formData.landDisturbanceArea) : !formData.landDisturbanceArea) && raw.estimatedDisturbedArea?.value != null && raw.estimatedDisturbedArea.value !== "N/A") {
+        // Fill if there is no acreage number yet (empty or text like "See Civil Drawings"); never overwrite a number
+        if (planScanCanFillArea(formData.landDisturbanceArea, newVersion) && raw.estimatedDisturbedArea?.value != null && raw.estimatedDisturbedArea.value !== "N/A") {
           const rawArea = raw.estimatedDisturbedArea.value;
           const parsed = newVersion ? (hasRecordedAcreage(rawArea) ? Number(rawArea) : NaN) : parseFloat(rawArea);
           if (Number.isFinite(parsed)) { updates.landDisturbanceArea = parsed; filledFields.push("landDisturbanceArea"); }

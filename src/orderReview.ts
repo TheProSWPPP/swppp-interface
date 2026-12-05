@@ -143,6 +143,13 @@ export function recordedAreaText(value: unknown): string {
   return typeof value === 'string' && !hasRecordedAcreage(value) ? value.trim() : '';
 }
 
+// A plan scan may fill the disturbed area when the order has no number for it, including
+// when the customer typed text such as "See Civil Drawings" instead of an acreage.
+export function planScanCanFillArea(value: unknown, newVersion: boolean): boolean {
+  if (newVersion) return !hasRecordedAcreage(value);
+  return !value || recordedAreaText(value) !== '';
+}
+
 export function orderActionConfirmation(project: Project, action: 'approve' | 'regenerate'): string {
   const review = getOrderEnvironmentReview(project);
   const issues = review.siteWarnings.map(warning => warning.message);
