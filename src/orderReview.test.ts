@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Project } from './data';
 import { OrderLookupWarnings, OrderReviewStatus } from './components/OrderReviewStatus';
 import { changedProjectFields } from './projectPersistence';
-import { getOrderEnvironmentReview, getOrderProgress, guardPlanVerification, invalidateChangedPlanVerification, orderActionConfirmation } from './orderReview';
+import { getOrderEnvironmentReview, getOrderProgress, guardPlanVerification, invalidateChangedPlanVerification, orderActionConfirmation, planScanCanFillArea } from './orderReview';
 
 const record = {
   id: 'order', projectName: 'Local order', status: 'Pending Review', landDisturbanceArea: 0,
@@ -104,4 +104,19 @@ it("includes a legacy acreage range in approval without treating it as empty", (
   const prompt = orderActionConfirmation(project, "approve");
   expect(prompt).toContain("1 - 5 Acres");
   expect(prompt).not.toContain("Missing order information: Disturbed Area");
+});
+
+describe('planScanCanFillArea', () => {
+  it('fills an empty or text acreage in both layouts', () => {
+    for (const v of [undefined, null, '', 'See Civil Drawings', 'Less than 1 Acre']) {
+      expect(planScanCanFillArea(v, true)).toBe(true);
+      expect(planScanCanFillArea(v, false)).toBe(true);
+    }
+  });
+  it('never replaces a recorded number', () => {
+    for (const v of [1.1, '2.48', 0.5]) {
+      expect(planScanCanFillArea(v, true)).toBe(false);
+      expect(planScanCanFillArea(v, false)).toBe(false);
+    }
+  });
 });
