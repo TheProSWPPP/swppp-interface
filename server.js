@@ -4341,26 +4341,41 @@ async function mailboxAssignmentError(pool_, user, mailboxId) {
   return null;
 }
 
-async function resolveOutreachOwner(leadId, mailbox) {
-  if (!ASSIGN_OWNER_ENABLED) return null;
+// Restored 2026-12-05. PR #51 (2026-10-07) routed every existing-field Pipedrive write into the
+// review queue and dropped this move from the send path, so from 2026-10-06 no lead moved to its
+// rep while SDR_ASSIGN_OWNER still read true. The move now goes through the client's single
+// owner_id-only write, which re-reads the lead and only moves it off Derek or off nobody.
+async function assignOutreachOwner(leadId, mailbox, sdrUsername) {
+  if (!ASSIGN_OWNER_ENABLED) return "off";
   const senderId = Number(mailbox?.pipedrive_sender_id);
-  if (!Number.isFinite(senderId) || senderId <= 0) return null; // no seat mapped → leave as-is
-  if (senderId === DEREK_PD_USER_ID) return null; // already the default owner, nothing to say
+  if (!Number.isInteger(senderId) || senderId <= 0) return "no_seat"; // no seat mapped → leave as-is
+  if (senderId === DEREK_PD_USER_ID) return "default_owner";
+  // Pipedrive keeps no owner history, so the audit row is written BEFORE the PATCH, as
+  // 'lead.owner_assign_pending': a move that lands without its response still has a record to
+  // reconcile. No row, no write. The row becomes 'lead.owner_assign' (the undo list) only after
+  // Pipedrive acknowledged the PATCH; a move called off removes it.
+  const beforeWrite = async (move) => {
+    const { rows } = await pool.query(
+      `INSERT INTO nurture_audit (sdr_user, action, target_kind, target_id, summary)
+       VALUES ($1, 'lead.owner_assign_pending', 'pipedrive_lead', $2, $3) RETURNING id`,
+      [sdrUsername || "auto", String(leadId), JSON.stringify({ from: move.from, to: move.to, mailbox: mailbox.email })],
+    );
+    const id = rows[0].id;
+    return {
+      cancel: () => pool.query(`DELETE FROM nurture_audit WHERE id = $1 AND action = 'lead.owner_assign_pending'`, [id]),
+      confirm: () => pool.query(`UPDATE nurture_audit SET action = 'lead.owner_assign' WHERE id = $1`, [id]),
+    };
+  };
   try {
-    const lead = await pipedriveClient.getLead(leadId);
-    const current = Number(lead?.owner_id);
-    // Non-Derek, non-zero owner = a rep already has it. Leave it.
-    if (Number.isFinite(current) && current > 0 && current !== DEREK_PD_USER_ID) return null;
-    // `{to, from}` rather than a bare id so the caller can audit the pair. `owner_id` has no
-    // history in Pipedrive, so without the `from` value a batch of writes has no undo path.
-    return { to: senderId, from: Number.isFinite(current) ? current : null };
+    const moved = await pipedriveClient.moveLeadOwnerFromDefault(leadId, senderId, { beforeWrite, signal: AbortSignal.timeout(OWNER_ASSIGN_DEADLINE_MS) });
+    return moved ? "moved" : "kept";
   } catch (e) {
-    // Never guess. If we cannot read the current owner we cannot honour sticky, so we decline
-    // to write rather than risk taking a lead off the rep who is already working it.
-    console.error(`[assign-owner] could not read current owner for ${leadId} (${e.message}) — leaving ownership unchanged`);
-    return null;
+    // "uncertain", not "failed": a timeout can be raised on a PATCH that landed.
+    console.error(`[assign-owner] ${leadId}: ${e.message}`);
+    return `uncertain: ${e.message}`;
   }
 }
+const OWNER_ASSIGN_DEADLINE_MS = 20000;
 
 // Apollo contact custom fields carrying the approved draft into the sequence
 // step-1 template (created via API 2026-06-11; override via env if recreated)
@@ -5305,6 +5320,8 @@ app.post("/api/sdr/drafts/:id/approve-and-send", async (req, res) => {
     }
 
     res.json({...result,draft:serializeDraft(result.draft)});
+    // After the response: the send is committed, and the owner move must never delay or fail it.
+    if(process.env.PIPEDRIVE_API_TOKEN)void assignOutreachOwner(draft.pipedrive_lead_id,mailbox,req.sdrUser?.username);
   } catch (err) {
     console.error("POST /api/sdr/drafts/:id/approve-and-send error:", err);
     // Mark draft as failed if we got past pre-checks
