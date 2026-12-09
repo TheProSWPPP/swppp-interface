@@ -148,7 +148,7 @@ export default function SdrDashboard({user,onNavigate,onOpenReplies,mailboxes=[]
     {!data && loading && <p role="status" className="sdr-loading">Loading your outreach numbers…</p>}
     {data && <div className="sdr-reporting-coverage"><span>{data.metrics.messages_completed.state==='available'?'Send history complete.':'Send history incomplete. Counts reflect collected records.'}{data.metrics.human_reply_rate.state!=='available'?' Reply rates are awaiting verification.':''}</span><button className={button} onClick={()=>navigate('reporting')}>Data details</button></div>}
     <section className="sdr-kpi-group" aria-label="Recorded email activity"><div className="sdr-kpi-strip">{tiles([primary[0],...operations.slice(0,3)],false)}</div>
-      {data && <div className="sdr-kpi-strip">{tiles(primary.slice(1).filter(tile=>data.metrics[tile.key]?.state==='available'))}</div>}
+      {data && primary.slice(1).some(tile=>data.metrics[tile.key]?.state==='available') && <div className="sdr-kpi-strip">{tiles(primary.slice(1).filter(tile=>data.metrics[tile.key]?.state==='available'))}</div>}
       {data?.metrics.messages_completed.state==='available' && data.metrics.messages_completed.value===0 && <p className="sdr-timeline-note">No emails were sent in this period.</p>}
     </section>
     {data && <Section title="Delivery and follow-ups"><div className="sdr-email-detail-metrics">{tiles([...operations.slice(3),...delivery].filter(tile=>data.metrics[tile.key]?.state!=='unavailable'))}</div></Section>}

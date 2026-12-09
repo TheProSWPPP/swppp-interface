@@ -334,7 +334,7 @@ export default function OperatorDrawer({ operatorKey, onClose, onChanged, pushTo
                   ) : null}
                   {op.possible_crm ? (
                     <p className="rounded-xl bg-slate-100 px-3 py-1.5 text-slate-600 text-xs font-semibold">
-                      ⚑ Might already be a customer — double-check before skipping.
+                      ⚑ Possible Pipedrive lead match — check if already in cold outreach before emailing.
                     </p>
                   ) : null}
                   {!op.possible_customer && !op.possible_crm && (

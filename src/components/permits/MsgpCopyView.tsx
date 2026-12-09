@@ -12,7 +12,13 @@ const MERGE_TAGS = [
   { label: "Signature",   token: "{{signature}}" },
 ] as const;
 
-export default function MsgpCopyView({ pushToast }: { pushToast?: (m: string, k?: "success" | "error") => void }) {
+export default function MsgpCopyView({
+  pushToast,
+  sendingActive = false,
+}: {
+  pushToast?: (m: string, k?: "success" | "error") => void;
+  sendingActive?: boolean;
+}) {
   const [tpl, setTpl] = useState<MsgpTemplate | null>(null);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -71,10 +77,16 @@ export default function MsgpCopyView({ pushToast }: { pushToast?: (m: string, k?
 
   return (
     <div className="space-y-3">
-      {/* Sending OFF banner */}
-      <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-        Sending is OFF. This screen only stores the email copy and (optionally) creates an inactive test sequence — nothing is emailed.
-      </div>
+      {/* Sending status banner */}
+      {sendingActive ? (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          Permit sending is ON. Edits saved here apply to future MSGP emails.
+        </div>
+      ) : (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          Permit sending is OFF. This screen stores the email copy — nothing is emailed until sending is turned on.
+        </div>
+      )}
 
       {/* Subject */}
       <div>
@@ -102,7 +114,7 @@ export default function MsgpCopyView({ pushToast }: { pushToast?: (m: string, k?
           </button>
         ))}
         <span className="text-xs text-slate-400 italic">Tokens like {"{{first_name}}"} are filled per recipient at send time.</span>
-        <span className="text-xs text-slate-400 italic">{"{{sender_first}}"} and {"{{signature}}"} fill automatically with whoever sends — Derek, Josie, or Terry.</span>
+        <span className="text-xs text-slate-400 italic">{"{{sender_first}}"} and {"{{signature}}"} fill automatically with the sending team member.</span>
       </div>
 
       {/* Body editor + source toggle */}

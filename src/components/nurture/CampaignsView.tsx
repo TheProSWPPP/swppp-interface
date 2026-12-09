@@ -98,7 +98,7 @@ function CampaignRow({ c, admin, lists, busy, expanded, onToggle, setBusy, reloa
   return (
     <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
       <button aria-expanded={expanded} onClick={onToggle} className="w-full px-4 py-3 flex items-center gap-3 hover:bg-slate-50 text-left">
-        <span className={cn("text-xs font-semibold px-2 py-0.5 rounded-full", STATUS_COLORS[c.status] || "bg-slate-100 text-slate-600")}>{c.status}</span>
+        <span className={cn("text-xs font-semibold px-2 py-0.5 rounded-full", STATUS_COLORS[c.status] || "bg-slate-100 text-slate-600")}>{c.status === "in_process" ? "sending" : c.status}</span>
         <div className="flex-1 min-w-0">
           <div className="text-sm font-medium text-slate-900 truncate">{c.name}</div>
           <div className="text-xs text-slate-500 truncate" title={c.subject || undefined}>{readableSubject(c.subject) || "(no subject)"} · {c.status === "sent" ? `sent ${formatNurtureDate(c.sentDate)}` : c.scheduledAt ? `scheduled ${formatNurtureDate(c.scheduledAt)}` : "draft"}</div>

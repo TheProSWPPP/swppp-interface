@@ -13,6 +13,7 @@ import './followups.css';
 const when=(value:string|null|undefined)=>value?new Date(value).toLocaleString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' CT':'Unknown';
 const whenWithYear=(value:string|null|undefined)=>value?new Date(value).toLocaleString('en-US',{timeZone:'America/Chicago',year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' CT':'Unknown';
 const views=[['current','Current work'],['later','Later / undated'],['backlog','Older tasks'],['all','All tasks']] as const;
+const LEGACY_AUTOSEND_RE = /sequence email \d+ to be auto-sent/i;
 const stopText=(status:string)=>status==='confirmed'?'Provider stop confirmed':`Provider stop ${['unresolved','unverified','requested'].includes(status)?status:'status unknown'}. Queued mail may still send.`;
 
 function RecentRecord({record,kind}:{record:CrmRecentRecord;kind:'note'|'call'}){
@@ -49,9 +50,10 @@ export function FollowupProjectCard({leadId,project,tasks,today,ownerName,onOpen
   </article>
 }
 
-export default function CrmFollowUps({onOpenLead,isAdmin=false}:{onOpenLead:(leadId:string)=>void;isAdmin?:boolean}) {
+export default function CrmFollowUps({onOpenLead,isAdmin=false,currentUser}:{onOpenLead:(leadId:string)=>void;isAdmin?:boolean;currentUser?:{display_name?:string|null;username?:string|null;email?:string|null}}) {
  const [pane,setPane]=useState<'tasks'|'review'>('tasks');
  const requestGeneration=useRef(0);
+ const ownerDefaulted=useRef(false);
  const authorization=useRef<string|null>(null),loaded=useRef<CrmFollowUp[]>([]);
  const [items,setItems]=useState<CrmFollowUp[]|null>(null);
  const [health,setHealth]=useState<CrmHealth|null>(null);
@@ -63,6 +65,7 @@ export default function CrmFollowUps({onOpenLead,isAdmin=false}:{onOpenLead:(lea
  const [lifecycle,setLifecycle]=useState('active');
  const [owner,setOwner]=useState('all');
  const [activityType,setActivityType]=useState('non_linkedin');
+ const [hideLegacyAutoSend,setHideLegacyAutoSend]=useState(true);
  const [userNames,setUserNames]=useState<Record<string,string>>({});
  const [ownerOptions,setOwnerOptions]=useState<Array<{id:string;name:string|null}>>([]);
  const [nextCursor,setNextCursor]=useState<string|null>(null);
@@ -93,7 +96,16 @@ export default function CrmFollowUps({onOpenLead,isAdmin=false}:{onOpenLead:(lea
    setHealth(data.freshness);setNextCursor(data.nextCursor);
    setReplyCoverage(data.replyCoverage?.status||'unknown');
    setLastCollectedAt(data.replyCoverage?.lastCollectedAt||null);
-   if(data.owners?.length||owner==='all')setOwnerOptions(data.owners||[]);
+   if(data.owners?.length||owner==='all'){
+    const owners=data.owners||[];
+    setOwnerOptions(owners);
+    if(!isAdmin&&!ownerDefaulted.current&&owner==='all'&&currentUser&&owners.length>0){
+     ownerDefaulted.current=true;
+     const candidates=[currentUser.display_name,currentUser.username,currentUser.email?.split('@')[0]].filter(Boolean).map(v=>String(v).trim().toLowerCase());
+     const matched=owners.find(o=>o.name&&candidates.some(c=>o.name!.toLowerCase()===c||o.name!.toLowerCase().startsWith(`${c} `)));
+     if(matched)setOwner(matched.id);
+    }
+   }
   }catch(cause){
    if(generation!==requestGeneration.current)return;
    const failure=cause as Error&{status?:number};
@@ -108,7 +120,10 @@ export default function CrmFollowUps({onOpenLead,isAdmin=false}:{onOpenLead:(lea
  useEffect(()=>{if(isAdmin)sdrCrmApi.users().then(data=>setUserNames(Object.fromEntries(data.users.map(user=>[user.id,user.name])))).catch(()=>{});},[isAdmin]);
  const coverage=health?.scopes?.find(scope=>scope.scope==='activities');
  const ownerName=(id:string|null|undefined,name:string|null|undefined)=>name||userNames[id||'']||(id?`Owner ${id}`:'Unassigned');
- const groups=groupFollowups(items||[]),today=chicagoDay();
+ const allItems=items||[];
+ const legacyCount=allItems.filter(t=>LEGACY_AUTOSEND_RE.test(t.subject||'')).length;
+ const visibleItems=hideLegacyAutoSend&&legacyCount>0?allItems.filter(t=>!LEGACY_AUTOSEND_RE.test(t.subject||'')):allItems;
+ const groups=groupFollowups(visibleItems),today=chicagoDay();
  return <section className="crm-followups" aria-label="CRM follow-ups">
   <header className="fu-heading"><div><h1>Follow-ups</h1></div>{pane==='tasks'&&<button type="button" onClick={()=>void load()} disabled={loading} className="fu-button"><RefreshCw size={16} aria-hidden="true"/>Refresh</button>}</header>
   <div className="fu-views fu-tabs" role="group" aria-label="Follow-up view"><button type="button" aria-pressed={pane==='tasks'} onClick={()=>setPane('tasks')}>Open tasks</button><button type="button" aria-pressed={pane==='review'} onClick={()=>setPane('review')}>Review next steps</button></div>
@@ -125,8 +140,8 @@ export default function CrmFollowUps({onOpenLead,isAdmin=false}:{onOpenLead:(lea
   {loading&&!items&&<p role="status" className="fu-state">Loading follow-ups…</p>}
   {error&&<div role="alert" className="fu-state fu-warning">Could not load follow-ups. {error}<button type="button" onClick={()=>void load()} className="fu-button">Retry</button></div>}
   {!loading&&!error&&unavailable&&<p role="alert" className="fu-state fu-warning">{crmFollowupUnavailableMessage(unavailable)}</p>}
-  {!loading&&!error&&!unavailable&&items?.length===0&&<div className="fu-state"><strong>No open tasks in this view.</strong><p>Try another period or owner.{coverage?.status==='partial'?' Some activities may be missing.':''}</p><button type="button" className="fu-button" onClick={()=>{setDueView('all');setOwner('all');setActivityType('non_linkedin');setLifecycle('active');}}>View all active tasks</button></div>}
-  {!error&&!unavailable&&groups.length>0&&<><p className="fu-count">{groups.length} projects · {groups.reduce((total,group)=>total+group.tasks.length,0)} tasks loaded{nextCursor?' · More available':''}</p><div className="fu-projects">{groups.map(({leadId,project,tasks})=><FollowupProjectCard key={leadId} leadId={leadId} project={project} tasks={tasks} today={today} ownerName={ownerName} onOpenLead={onOpenLead}/>)}</div></>}
+  {!loading&&!error&&!unavailable&&items!==null&&visibleItems.length===0&&<div className="fu-state"><strong>No open tasks in this view.</strong><p>{legacyCount>0&&hideLegacyAutoSend?`${legacyCount} legacy auto-send placeholder${legacyCount===1?' is':'s are'} hidden.`:'Try another period or owner.'}{coverage?.status==='partial'?' Some activities may be missing.':''}</p>{legacyCount>0&&hideLegacyAutoSend?<button type="button" className="fu-button" onClick={()=>setHideLegacyAutoSend(false)}>Show hidden placeholders ({legacyCount})</button>:<button type="button" className="fu-button" onClick={()=>{setDueView('all');setOwner('all');setActivityType('non_linkedin');setLifecycle('active');}}>View all active tasks</button>}</div>}
+  {!error&&!unavailable&&groups.length>0&&<><div className="flex flex-wrap items-center justify-between gap-2"><p className="fu-count">{groups.length} projects · {groups.reduce((total,group)=>total+group.tasks.length,0)} tasks loaded{nextCursor?' · More available':''}</p>{legacyCount>0&&<button type="button" className="text-xs font-medium text-slate-500 hover:text-slate-800 underline" onClick={()=>setHideLegacyAutoSend(v=>!v)}>{hideLegacyAutoSend?`Show ${legacyCount} legacy auto-send placeholder${legacyCount===1?'':'s'}`:`Hide ${legacyCount} legacy auto-send placeholder${legacyCount===1?'':'s'}`}</button>}</div><div className="fu-projects">{groups.map(({leadId,project,tasks})=><FollowupProjectCard key={leadId} leadId={leadId} project={project} tasks={tasks} today={today} ownerName={ownerName} onOpenLead={onOpenLead}/>)}</div></>}
   {pageError&&<div role="alert" className="fu-state fu-warning">Could not load more tasks. Already loaded tasks remain visible.<button type="button" disabled={loading} onClick={()=>void load(pageError.cursor)} className="fu-button">Retry more tasks</button></div>}
   {!error&&!unavailable&&!pageError&&nextCursor&&<button type="button" onClick={()=>void load(nextCursor)} disabled={loading} className="fu-button">{loading?'Loading…':'Load more tasks'}</button>}
  </>}

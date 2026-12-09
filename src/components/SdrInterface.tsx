@@ -26,6 +26,7 @@ import {
   Forward,
   Copy,
   Bell,
+  Search,
   Send,
   ShieldCheck,
   Sparkles,
@@ -654,19 +655,28 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
       setHotCount(visible.length);
       setHotLeads(visible);
     };
-    const load = () =>
+    const load = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
       sdrApi
-        .engagementSummary()
+        .engagementSummary({ engagedOnly: true })
         .then((s) => {
           if (stop) return;
           hotLeadsRef.current = s.leads;
           recompute();
         })
         .catch(() => {});
+    };
+    const onVisible = () => { if (!document.hidden) load(); };
     load();
     const iv = setInterval(load, 60_000);
     window.addEventListener("sdr:priority-seen", recompute);
-    return () => { stop = true; clearInterval(iv); window.removeEventListener("sdr:priority-seen", recompute); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      stop = true;
+      clearInterval(iv);
+      window.removeEventListener("sdr:priority-seen", recompute);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
 
   // Replies waiting on us, polled independently of the Inbox view so the bell + tab badge
@@ -742,13 +752,16 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
   }, []);
   useEffect(() => {
     let stop = false;
-    const load = () =>
+    const load = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
       sdrApi
         .getInboxOverview()
         .then((d) => {
           if (!stop) setNeedsReplyThreads((d.threads || []).filter(needsReply));
         })
         .catch(() => {});
+    };
+    const onVisible = () => { if (!document.hidden) load(); };
     load();
     const iv = setInterval(load, 60_000);
     const onRefresh = () => load();
@@ -756,11 +769,13 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
     const onOpen = (e: Event) => { const t = (e as CustomEvent).detail; if (t) goInbox(t); };
     window.addEventListener("sdr:inbox-refresh", onRefresh);
     window.addEventListener("sdr:open-inbox", onOpen as EventListener);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       stop = true;
       clearInterval(iv);
       window.removeEventListener("sdr:inbox-refresh", onRefresh);
       window.removeEventListener("sdr:open-inbox", onOpen as EventListener);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [goInbox]);
   const inboxNeedsReply = needsReplyThreads.length;
@@ -788,13 +803,13 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
           {tab === "leads" && <LeadsView user={user} pushToast={push} onGenerated={() => setTab("queue")} />}
           {tab === "queue" && <QueueView key={queueInitialFilter} initialFilter={queueInitialFilter} user={user} mailboxById={mailboxById} pushToast={push} />}
           {tab === "engaged" && <EngagedView pushToast={push} />}
-          {tab === "inbox" && (recentRepliesContext ? <RecentRepliesInbox key={JSON.stringify(recentRepliesContext)} context={recentRepliesContext} onBack={() => { setRecentRepliesContext(null); setTab("dashboard"); }} onOpenThread={goInbox} onOpenProject={setDeepLeadId} /> : <InboxView user={user} pushToast={push} pending={pendingInbox} onConsumed={() => setPendingInbox(null)} />)}
+          {tab === "inbox" && (recentRepliesContext ? <RecentRepliesInbox key={JSON.stringify(recentRepliesContext)} context={recentRepliesContext} onBack={() => { setRecentRepliesContext(null); setTab("dashboard"); }} onOpenThread={goInbox} onOpenProject={setDeepLeadId} /> : <InboxView user={user} pushToast={push} pending={pendingInbox} onConsumed={() => setPendingInbox(null)} onOpenLead={setDeepLeadId} />)}
           {tab === "dashboard" && <Suspense fallback={<div className="py-12 text-center text-sm text-slate-500">Loading dashboard…</div>}><SdrDashboard user={user} onOpenReplies={(context) => { setRecentRepliesContext(context); setTab("inbox"); }} mailboxes={Object.values(mailboxById)} onNavigate={(target) => { setRecentRepliesContext(null); if(target === "queue-failed") {setQueueInitialFilter("failed");setTab("queue");} else if (["leads", "queue", "inbox", "mailboxes", "templates"].includes(target)) {if(target === "queue") setQueueInitialFilter("open");setTab(target as SdrTab);} }} /></Suspense>}
           {tab === "mailboxes" && <MailboxesView user={user} />}
           {(tab === "templates" || tab === "sequences") && <MessagingView user={user} pushToast={push} />}
           {tab === "permits" && <PermitsTab pushToast={(m, k) => push(k ?? "success", m)} />}
           {tab === "team" && user.role === "admin" && <TeamView pushToast={push} />}
-          {tab === "followups" && <CrmFollowUps onOpenLead={setDeepLeadId} isAdmin={user.role === "admin"} />}
+          {tab === "followups" && <CrmFollowUps onOpenLead={setDeepLeadId} isAdmin={user.role === "admin"} currentUser={user} />}
           {tab === "linkedin" && linkedinOn && <LinkedinReview />}
         </>
       ) : (
@@ -806,7 +821,7 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
               pushToast={push}
             />
           )}
-          {nurtureTab === "contacts" && <ContactsView listId={drillListId} pushToast={push} />}
+          {nurtureTab === "contacts" && <ContactsView listId={drillListId} onSelectList={setDrillListId} pushToast={push} />}
           {nurtureTab === "automations" && <AutomationsView />}
         </>
       )}
@@ -877,7 +892,29 @@ const SEQUENCE_LABEL: Record<string, string> = {
   "6a2ac17eef87e000180cb54a": "LBA",
   "6a2ac18173bec0001018e927": "CM",
   "6a2ac184ac17ea000ce1b28f": "PB",
+  "6ae085cfc1648e0020df5adf": "LBA Follow-Up",
+  "6a32587c8a5c33001c728b9f": "Permit MSGP",
 };
+
+const SEQUENCE_FULL_LABEL: Record<string, string> = {
+  "6a2ac17c71c0fc000cecf469": "Awarded GC (AGC)",
+  "6a2ac17eef87e000180cb54a": "Low Bid Apparent (LBA)",
+  "6a2ac18173bec0001018e927": "Construction Manager (CM)",
+  "6a2ac184ac17ea000ce1b28f": "Pre-Bid (PB)",
+  "6ae085cfc1648e0020df5adf": "LBA Follow-Up",
+  "6a32587c8a5c33001c728b9f": "Permit MSGP",
+};
+
+function emailVerifyBadgeTone(status?: string | null, flag?: string | null): string {
+  const s = (status || "").toLowerCase();
+  if (flag === "email_bad" || s === "invalid" || s === "disposable" || s === "bounced") {
+    return "bg-rose-50 text-rose-700 ring-rose-200";
+  }
+  if (s === "valid") {
+    return "bg-emerald-50 text-emerald-700 ring-emerald-200";
+  }
+  return "bg-amber-50 text-amber-700 ring-amber-200";
+}
 
 // Apollo enrollment status → human label for the sequence-stage chip.
 const SEND_STAGE_LABEL: Record<string, string> = {
@@ -943,7 +980,7 @@ function LeadsView({
   // Reset to page 1 whenever a filter/sort changes.
   useEffect(() => {
     setPage(1);
-  }, [statusFilter, triggerFilter, stageFilter, sourceFilter, debouncedQ, sort, dir]);
+  }, [statusFilter, triggerFilter, stageFilter, sourceFilter, emailBadFilter, debouncedQ, sort, dir]);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -954,6 +991,7 @@ function LeadsView({
         trigger: triggerFilter === "all" ? undefined : triggerFilter,
         stage: stageFilter === "all" ? undefined : stageFilter,
         source: sourceFilter === "all" ? undefined : sourceFilter,
+        email_flag: emailBadFilter ? "email_bad" : undefined,
         q: debouncedQ || undefined,
         sort,
         dir,
@@ -966,7 +1004,7 @@ function LeadsView({
         setError((e as Error).message || "Failed to load leads");
       })
       .finally(() => setLoading(false));
-  }, [statusFilter, triggerFilter, stageFilter, sourceFilter, debouncedQ, sort, dir, page]);
+  }, [statusFilter, triggerFilter, stageFilter, sourceFilter, emailBadFilter, debouncedQ, sort, dir, page]);
 
   useEffect(() => {
     load();
@@ -1047,8 +1085,7 @@ function LeadsView({
     }
   }
 
-  const allLeads = resp?.leads ?? [];
-  const leads = emailBadFilter ? allLeads.filter((l) => l.email_flag === "email_bad") : allLeads;
+  const leads = resp?.leads ?? [];
   const total = resp?.total ?? 0;
   const pages = resp?.pages ?? 1;
   const firstRow = total === 0 ? 0 : (page - 1) * LEAD_PAGE_SIZE + 1;
@@ -1505,12 +1542,12 @@ function LeadDetailDrawer({
                       <span
                         className={cn(
                           "rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset",
-                          lead.email_flag === "email_bad"
-                            ? "bg-rose-50 text-rose-700 ring-rose-200"
-                            : "bg-emerald-50 text-emerald-700 ring-emerald-200",
+                          emailVerifyBadgeTone(lead.email_verify_status, lead.email_flag),
                         )}
                       >
-                        {lead.email_verify_status || "unverified"}
+                        {lead.email_flag === "email_bad"
+                          ? lead.email_verify_status || "bad email"
+                          : lead.email_verify_status || "unverified"}
                       </span>
                     </dd>
                   </div>
@@ -1990,7 +2027,22 @@ function LeadRow({
       {/* Contact */}
       <td className="px-4 py-3.5 align-top">
         <div className="text-slate-800">{lead.person_name || "—"}</div>
-        {lead.person_email && <div className="text-xs text-slate-400">{lead.person_email}</div>}
+        {lead.person_email && (
+          <div className="flex items-center gap-1.5 text-xs text-slate-400">
+            <span className="truncate">{lead.person_email}</span>
+            {lead.email_flag === "email_bad" ? (
+              <span className="shrink-0 rounded bg-rose-50 px-1.5 py-0.2 text-[10px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200" title={`Email issue: ${lead.email_verify_status || "bad email"}`}>
+                bad
+              </span>
+            ) : lead.email_verify_status === "valid" ? (
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" title="Email verified" />
+            ) : lead.email_verify_status === "soft" ? (
+              <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.2 text-[10px] font-medium text-amber-700 ring-1 ring-inset ring-amber-200" title="Catch-all / uncertain email">
+                catch-all
+              </span>
+            ) : null}
+          </div>
+        )}
       </td>
       {/* Stage */}
       <td className="px-4 py-3.5 align-top text-slate-600">
@@ -2363,6 +2415,17 @@ function QueueView({
     }
   }
 
+  async function onSaveAndSend(draft: SdrDraft, subject: string, body: string) {
+    setBusyId(draft.id);
+    try {
+      const { draft: updated } = await sdrApi.patchDraft(draft.id, { subject, body }, draft);
+      await onApprove(updated);
+    } catch (e) {
+      pushToast("error", `Save failed: ${(e as Error).message}`);
+      setBusyId(null);
+    }
+  }
+
   async function onRefreshFromPipedrive(draft: SdrDraft) {
     const id=draft.id;
     setBusyId(id);
@@ -2514,6 +2577,7 @@ function QueueView({
             onApprove={onApprove}
             onReject={onReject}
             onSaveEdit={onSaveEdit}
+            onSaveAndSend={onSaveAndSend}
             onRefresh={onRefreshFromPipedrive}
             onSetSequenceId={onSetSequenceId}
           />
@@ -2542,6 +2606,7 @@ export function DraftRow({
   onApprove,
   onReject,
   onSaveEdit,
+  onSaveAndSend,
   onRefresh,
   onSetSequenceId,
   canReplace = false,
@@ -2558,6 +2623,7 @@ export function DraftRow({
   onApprove: (draft: SdrDraft) => void;
   onReject: (draft: SdrDraft, reason: string) => void;
   onSaveEdit: (draft: SdrDraft, subject: string, body: string) => void;
+  onSaveAndSend?: (draft: SdrDraft, subject: string, body: string) => void;
   onRefresh: (draft: SdrDraft) => void;
   onSetSequenceId: (draft: SdrDraft, sequenceId: string) => void;
 }) {
@@ -2655,7 +2721,9 @@ export function DraftRow({
             <div>
               Apollo sequence:{" "}
               {draft.apollo_sequence_id ? (
-                <span className="font-mono">{draft.apollo_sequence_id}</span>
+                <span className="font-medium text-slate-700" title={draft.apollo_sequence_id}>
+                  {SEQUENCE_FULL_LABEL[draft.apollo_sequence_id] || draft.apollo_sequence_id}
+                </span>
               ) : (
                 <span className="text-amber-600 font-semibold">none set — required to send</span>
               )}
@@ -2719,11 +2787,15 @@ export function DraftRow({
                 Cancel
               </button>
               <button
-                onClick={() => { setConfirming(null); onApprove(draft); }}
+                onClick={() => {
+                  setConfirming(null);
+                  if (dirty && onSaveAndSend) onSaveAndSend(draft, subject, body);
+                  else onApprove(draft);
+                }}
                 disabled={busy || stale}
                 className="rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-500 disabled:opacity-50"
               >
-                Confirm send
+                {dirty && onSaveAndSend ? "Save & confirm send" : "Confirm send"}
               </button>
             </div>
           )}
@@ -2809,20 +2881,22 @@ export function DraftRow({
                 </button>
                 <button
                   onClick={() => setConfirming("approve")}
-                  disabled={busy || dirty || !draft.apollo_sequence_id || !draft.assigned_mailbox_id}
+                  disabled={busy || (!onSaveAndSend && dirty) || !draft.apollo_sequence_id || !draft.assigned_mailbox_id}
                   title={
                     !draft.apollo_sequence_id
                       ? "Set the Apollo sequence id before sending"
                       : !draft.assigned_mailbox_id
                       ? "No mailbox assigned"
-                      : dirty
+                      : dirty && !onSaveAndSend
                       ? "Save edits first"
+                      : dirty
+                      ? "Save your edits, enroll in Apollo sequence, and send first email"
                       : "Enroll in Apollo sequence + send first email"
                   }
                   className="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-500 disabled:opacity-50 flex items-center gap-2"
                 >
                   <Send className="h-4 w-4" />
-                  Approve & send
+                  {dirty && onSaveAndSend ? "Save & send" : "Approve & send"}
                 </button>
               </div>
             </div>
@@ -2971,9 +3045,18 @@ function EngagedView({ pushToast }: { pushToast: (kind: "success" | "error", tex
   }, []);
 
   useEffect(() => {
+    const tick = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      load();
+    };
+    const onVisible = () => { if (!document.hidden) load(); };
     load();
-    const interval = setInterval(load, QUEUE_POLL_MS);
-    return () => clearInterval(interval);
+    const interval = setInterval(tick, QUEUE_POLL_MS);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [load]);
 
   // Pull this user's dismissals from the server once on mount, so a dismissal made on their
@@ -3284,16 +3367,19 @@ function InboxView({
   pushToast,
   pending,
   onConsumed,
+  onOpenLead,
 }: {
   user: SdrUser;
   pushToast: (kind: "success" | "error", msg: string) => void;
   pending?: { threadId?: string; mailbox?: string; leadId?: string } | null;
   onConsumed?: () => void;
+  onOpenLead?: (leadId: string) => void;
 }) {
   const [accounts, setAccounts] = useState<SdrInboxAccount[] | null>(null);
   const [view, setView] = useState<"outreach" | "mailbox">("outreach");
   const [mailbox, setMailbox] = useState<string | null>(null);
   const [needsOnly, setNeedsOnly] = useState(false);
+  const [searchQ, setSearchQ] = useState("");
   const [threads, setThreads] = useState<OverviewThread[] | null>(null);
   const [coverage, setCoverage] = useState<InboxCoverage | null>(null);
   const [loading, setLoading] = useState(false);
@@ -3518,7 +3604,13 @@ function InboxView({
   const unconnected = accounts.filter((a) => !a.connected);
   const needCount = (threads || []).filter(needsReply).length;
   // Needs-reply threads always float to the top; the toggle hides everything else.
+  const searchNeedle = searchQ.trim().toLowerCase();
   const displayThreads = (needsOnly ? (threads || []).filter(needsReply) : threads || [])
+    .filter((t) => {
+      if (!searchNeedle) return true;
+      return [t.from, t.to, t.subject, t.snippet, t.mailbox, t.lead?.lead_title, t.permit?.contact_name]
+        .some((v) => (v || "").toLowerCase().includes(searchNeedle));
+    })
     .slice()
     .sort((a, b) => Number(needsReply(b)) - Number(needsReply(a)));
 
@@ -3575,6 +3667,17 @@ function InboxView({
             <span className="rounded-full bg-cta-500 px-1.5 text-[11px] font-semibold text-white">{needCount}</span>
           )}
         </button>
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <input
+            type="search"
+            aria-label="Search inbox conversations"
+            value={searchQ}
+            onChange={(e) => setSearchQ(e.target.value)}
+            placeholder="Search sender, subject, project…"
+            className="w-56 rounded-lg border border-slate-300 bg-white pl-8 pr-2.5 py-1 text-sm focus:border-brand-400 focus:outline-none"
+          />
+        </div>
         <div className="ml-auto flex flex-wrap gap-2">
           {/* Offer a reconnect only when this mailbox actually failed to read (not on a Google rate limit). */}
           {view === "mailbox" && mailbox && connected.some(account => account.email === mailbox) &&
@@ -3623,7 +3726,7 @@ function InboxView({
               <div className="p-6 text-sm text-slate-400">Loading…</div>
             ) : !displayThreads.length ? (
               <div className="p-6 text-sm text-slate-400">
-                {needsOnly ? "No loaded threads waiting on a reply." : view === "outreach" ? "No outreach sends or replies in loaded threads." : "No loaded messages."}
+                {searchNeedle ? `No conversations match “${searchQ.trim()}”.` : needsOnly ? "No loaded threads waiting on a reply." : view === "outreach" ? "No outreach sends or replies in loaded threads." : "No loaded messages."}
               </div>
             ) : (
               displayThreads.map((t) => (
@@ -3690,9 +3793,22 @@ function InboxView({
                     )}
                     {t.attribution === "unresolved" && <span className="text-xs text-amber-700">Project attribution needs review</span>}
                     {t.lead && (
-                      <span className="inline-block rounded bg-brand-100 px-1.5 py-0.5 text-[11px] text-brand-700">
-                        {t.lead.lead_title || "Linked lead"}
-                      </span>
+                      onOpenLead && t.lead.lead_id ? (
+                        <span
+                          role="button"
+                          tabIndex={0}
+                          onClick={(e) => { e.stopPropagation(); onOpenLead(t.lead!.lead_id); }}
+                          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); onOpenLead(t.lead!.lead_id); } }}
+                          title="Open lead details"
+                          className="inline-block cursor-pointer rounded bg-brand-100 px-1.5 py-0.5 text-[11px] text-brand-700 hover:bg-brand-200 hover:underline"
+                        >
+                          {t.lead.lead_title || "Linked lead"}
+                        </span>
+                      ) : (
+                        <span className="inline-block rounded bg-brand-100 px-1.5 py-0.5 text-[11px] text-brand-700">
+                          {t.lead.lead_title || "Linked lead"}
+                        </span>
+                      )
                     )}
                     {view === "outreach" && (
                       <span className="inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">
@@ -4229,7 +4345,9 @@ function MailboxesView({ user }: { user: SdrUser }) {
                   </div>
                 )}
                 <div className="mt-1 text-[11px] text-slate-400">
-                  Warmup day {m.warmup_day ?? "—"} · ramping to {m.daily_send_limit}/day
+                  {(m.warmup_day ?? 0) >= 30 || (m.daily_cap != null && m.daily_cap >= m.daily_send_limit)
+                    ? `Active · ${m.daily_send_limit}/day limit`
+                    : `Warmup day ${m.warmup_day ?? "—"} · ramping to ${m.daily_send_limit}/day`}
                 </div>
                 {/* A held-back mailbox otherwise looks like the ramp stalled for no reason. */}
                 {m.bounce_rate != null && m.bounce_rate >= BOUNCE_WARN_RATE && (
@@ -4253,10 +4371,14 @@ function MailboxesView({ user }: { user: SdrUser }) {
                     {m.bounce_rate == null ? "—" : `${(m.bounce_rate * 100).toFixed(1)}%`}
                   </dd>
                 </div>
-                <div className="flex justify-between gap-2"><dt>Apollo health score</dt><dd className="text-right font-mono text-slate-700">{healthScoreText(m)}</dd></div>
+                {m.deliverability_score != null && (
+                  <div className="flex justify-between gap-2"><dt>Apollo health score</dt><dd className="text-right font-mono text-slate-700">{healthScoreText(m)}</dd></div>
+                )}
                 <div className="flex justify-between"><dt>Apollo ID</dt><dd className="font-mono text-slate-700 truncate ml-2">{m.apollo_mailbox_id?.slice(0, 12) || "(unlinked)"}</dd></div>
               </dl>
-              <p className="mt-2 text-xs text-slate-500">The health score does not measure inbox or spam-folder placement.</p>
+              {m.deliverability_score != null && (
+                <p className="mt-2 text-xs text-slate-500">The health score does not measure inbox or spam-folder placement.</p>
+              )}
               <MailboxSignature mailbox={m} isAdmin={user.role === "admin"} />
             </div>
           ))}

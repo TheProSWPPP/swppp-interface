@@ -95,7 +95,7 @@ export default function PermitsTab({ pushToast }: { pushToast?: (m: string, k?: 
         {btn("leads", "Leads", <Building2 className="h-4 w-4" />)}
         {btn("email", "Email Copy", <Mail className="h-4 w-4" />)}
       </div>
-      {sub === "leads" ? <OperatorWorkspace pushToast={pushToast} /> : <MsgpCopyView pushToast={pushToast} />}
+      {sub === "leads" ? <OperatorWorkspace pushToast={pushToast} /> : <MsgpCopyView pushToast={pushToast} sendingActive={Boolean(settings?.active)} />}
     </div>
   );
 }
