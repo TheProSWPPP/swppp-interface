@@ -61,6 +61,48 @@ export default function LiveOverview({ refreshKey, onRefresh, onNavigate, metric
           {actions.length > 0 ? <div className="sdr-live-action-list">{actions.map(action => <ActionRow key={action.id} action={action} onNavigate={onNavigate} />)}</div> : <div className="sdr-no-actions"><Inbox size={25} aria-hidden="true" /><p>No further queue actions are listed.</p><button type="button" className="sdr-quiet-link" onClick={() => onNavigate('leads')}>Browse leads <ArrowRight size={16} aria-hidden="true" /></button></div>}
         </section>
       </div>
+      {data.leadPool && data.leadPool.eligible > 0 && (() => {
+        const p = data.leadPool;
+        const pct = (n: number) => `${Math.max(0, Math.min(100, (n / p.eligible) * 100)).toFixed(1)}%`;
+        const runway = p.dailyCapacity > 0 ? Math.floor(p.valid / p.dailyCapacity) : null;
+        return (
+          <section className="sdr-pool-health" aria-label="Fresh lead pool health">
+            <div className="sdr-pool-header">
+              <div>
+                <h2>Fresh lead pool</h2>
+                <span className="sdr-pool-sub">
+                  {number(p.eligible)} fresh leads
+                  {runway !== null && (
+                    <> · {p.valid === 0 ? 'verified pool empty' : runway < 1 ? 'less than 1 day of verified runway' : `~${runway}d verified runway at ${p.dailyCapacity}/day`}</>
+                  )}
+                </span>
+              </div>
+              <div className="sdr-pool-links">
+                {p.bad > 0 && (
+                  <button type="button" className="sdr-pool-link is-bad" onClick={() => onNavigate('leads-bad')}>
+                    Review bad emails ({number(p.bad)}) <ArrowRight size={14} aria-hidden="true" />
+                  </button>
+                )}
+                <button type="button" className="sdr-pool-link" onClick={() => onNavigate('leads-fresh')}>
+                  Open fresh leads <ArrowRight size={14} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+            <div className="sdr-pool-bar" role="img" aria-label={`${p.valid} verified, ${p.soft} catch-all, ${p.unverified} unverified, ${p.bad} bad`}>
+              {p.valid > 0 && <span className="is-valid" style={{ width: pct(p.valid) }} title={`Verified ready: ${number(p.valid)}`} />}
+              {p.soft > 0 && <span className="is-soft" style={{ width: pct(p.soft) }} title={`Catch-all: ${number(p.soft)}`} />}
+              {p.unverified > 0 && <span className="is-unverified" style={{ width: pct(p.unverified) }} title={`Unverified / stale: ${number(p.unverified)}`} />}
+              {p.bad > 0 && <span className="is-bad" style={{ width: pct(p.bad) }} title={`Bad email: ${number(p.bad)}`} />}
+            </div>
+            <div className="sdr-pool-legend">
+              <span><i className="is-valid" />Verified ready <strong>{number(p.valid)}</strong></span>
+              <span><i className="is-soft" />Catch-all <strong>{number(p.soft)}</strong></span>
+              <span><i className="is-unverified" />Unverified / stale <strong>{number(p.unverified)}</strong></span>
+              <span><i className="is-bad" />Bad email <strong>{number(p.bad)}</strong></span>
+            </div>
+          </section>
+        );
+      })()}
 
     </>}
     {showPerformance && <LivePerformance data={data} metrics={metrics} metricWindow={metricWindow} metricsStale={metricsStale} metricsError={metricsError} onViewPerformance={onViewPerformance} onRefresh={onRefresh}/>}

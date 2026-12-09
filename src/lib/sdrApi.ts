@@ -801,6 +801,19 @@ export const sdrApi = {
       body: JSON.stringify({ trigger_override: triggerOverride }),
     }),
 
+  // Update contact email in Pipedrive + Postgres and immediately re-verify.
+  updateLeadEmail: (leadId: string, personEmail: string) =>
+    sdrFetch<{
+      ok: boolean;
+      person_email: string | null;
+      resolved_email: string | null;
+      email_verify_status: string | null;
+      email_flag: string | null;
+    }>(`/api/sdr/leads/${leadId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ person_email: personEmail }),
+    }),
+
   logActivity: (
     leadId: string,
     a: { subject: string; type: string; due_date?: string | null; done?: boolean },

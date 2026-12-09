@@ -170,10 +170,14 @@ export async function patchPermitSettings(body: Partial<PermitSettings>): Promis
     body: JSON.stringify(body),
   });
 }
-export async function patchPermitMailbox(id: string, permit_enabled: boolean): Promise<{ mailbox: PermitMailbox }> {
+export async function patchPermitMailbox(
+  id: string,
+  patch: boolean | { permit_enabled?: boolean; permit_daily_cap?: number | null },
+): Promise<{ mailbox: PermitMailbox }> {
+  const body = typeof patch === "boolean" ? { permit_enabled: patch } : patch;
   return j<{ mailbox: PermitMailbox }>(`/api/permits/mailboxes/${id}`, {
     method: "PATCH",
-    body: JSON.stringify({ permit_enabled }),
+    body: JSON.stringify(body),
   });
 }
 

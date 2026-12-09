@@ -9,11 +9,21 @@ export type LiveOverviewAction = {
   severity: string;
 };
 
+export type LeadPoolHealth = {
+  eligible: number;
+  valid: number;
+  soft: number;
+  unverified: number;
+  bad: number;
+  dailyCapacity: number;
+};
+
 export type SdrLiveOverview = {
   collectedAt: string;
   preview: boolean;
   queue: { pending: number; failed: number; ready: number; failedDays?: number };
   leads: { total: number; eligible?: number };
+  leadPool?: LeadPoolHealth;
   senders: { active: number; total: number };
   recentEnrollments: { count: number; days: number };
   actions: LiveOverviewAction[];

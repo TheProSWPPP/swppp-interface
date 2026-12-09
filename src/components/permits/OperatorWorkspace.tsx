@@ -5,6 +5,7 @@ import {
   complianceFreshness,
   permitDate,
   logOutreach,
+  discardOperators,
   type OperatorRow,
   type OperatorsListResponse,
 } from "../../lib/permitApi";
@@ -112,6 +113,21 @@ export default function OperatorWorkspace({
       pushToast?.(`Marked ${ok} as ${channelLabel}`, "success");
       clearSel();
       load(page);
+    } finally { setBulkBusy(false); }
+  }
+
+  // Bulk discard selected companies so irrelevant/bad-fit operators leave the To do list.
+  async function bulkDiscard() {
+    const keys = [...selected];
+    if (!window.confirm(`Discard ${keys.length} selected compan${keys.length === 1 ? "y" : "ies"} from the permit outreach queue?`)) return;
+    setBulkBusy(true);
+    try {
+      const { discarded } = await discardOperators(keys);
+      pushToast?.(`Discarded ${discarded} compan${discarded === 1 ? "y" : "ies"}`, "success");
+      clearSel();
+      load(page);
+    } catch (e) {
+      pushToast?.(`Discard failed: ${(e as Error).message}`, "error");
     } finally { setBulkBusy(false); }
   }
 
@@ -224,8 +240,12 @@ export default function OperatorWorkspace({
             <option value="email">Emailed</option>
           </select>
           <button onClick={bulkMarkContacted} disabled={bulkBusy}
-            className="rounded-lg bg-brand-600 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
+            className="sdr-compact rounded-lg bg-brand-600 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
             Mark contacted ({selected.size})
+          </button>
+          <button onClick={bulkDiscard} disabled={bulkBusy}
+            className="sdr-compact rounded-lg border border-rose-200 bg-white px-3 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">
+            Discard ({selected.size})
           </button>
           <button onClick={clearSel} className="ml-auto text-xs text-slate-500 hover:text-slate-700">Clear</button>
         </div>
