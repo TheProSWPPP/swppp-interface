@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
-import { Building2, Mail } from "lucide-react";
+import { Building2, History, Mail } from "lucide-react";
 import OperatorWorkspace from "./OperatorWorkspace";
 import MsgpCopyView from "./MsgpCopyView";
+import PermitSentLog from "./PermitSentLog";
 import {
   getPermitSettings, patchPermitSettings, patchPermitMailbox, permitDataDate,
   type PermitSettings, type PermitMailbox,
 } from "../../lib/permitApi";
 
-type PermitSub = "leads" | "email";
+type PermitSub = "leads" | "sent" | "email";
 
 export default function PermitsTab({ pushToast }: { pushToast?: (m: string, k?: "success" | "error") => void }) {
   const [sub, setSub] = useState<PermitSub>("leads");
@@ -73,17 +74,41 @@ export default function PermitsTab({ pushToast }: { pushToast?: (m: string, k?: 
                 ? (m.permit_daily_cap as number)
                 : Math.max(1, Math.ceil((m.daily_send_limit ?? 25) * 0.2));
               return (
-                <label key={m.id} className="flex items-center gap-2 py-0.5 cursor-pointer">
-                  <input type="checkbox" checked={m.permit_enabled}
-                    onChange={async () => {
-                      try {
-                        const { mailbox } = await patchPermitMailbox(m.id, !m.permit_enabled);
-                        setMailboxes((xs) => xs.map((x) => x.id === mailbox.id ? { ...x, permit_enabled: mailbox.permit_enabled } : x));
-                      } catch { pushToast?.("Failed to update mailbox", "error"); }
-                    }} />
-                  <span>{m.email}</span>
-                  <span className="text-xs text-slate-400">up to {share}/day for permits ({m.daily_send_limit ?? "—"} total)</span>
-                </label>
+                <div key={m.id} className="flex flex-wrap items-center gap-2 py-1">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={m.permit_enabled}
+                      onChange={async () => {
+                        try {
+                          const { mailbox } = await patchPermitMailbox(m.id, !m.permit_enabled);
+                          setMailboxes((xs) => xs.map((x) => x.id === mailbox.id ? { ...x, permit_enabled: mailbox.permit_enabled } : x));
+                        } catch { pushToast?.("Failed to update mailbox", "error"); }
+                      }} />
+                    <span>{m.email}</span>
+                  </label>
+                  <label className="ml-auto inline-flex items-center gap-1.5 text-xs text-slate-500">
+                    <span>Permit cap/day:</span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      defaultValue={m.permit_daily_cap ?? ""}
+                      placeholder={`auto (${share})`}
+                      aria-label={`Permit daily cap for ${m.email}`}
+                      onBlur={async (e) => {
+                        const raw = e.target.value.trim();
+                        const nextCap = raw === "" ? null : Math.max(0, Math.min(100, Math.round(Number(raw))));
+                        if (nextCap === (m.permit_daily_cap ?? null) || (raw !== "" && !Number.isFinite(nextCap))) return;
+                        try {
+                          const { mailbox } = await patchPermitMailbox(m.id, { permit_daily_cap: nextCap });
+                          setMailboxes((xs) => xs.map((x) => x.id === mailbox.id ? { ...x, permit_daily_cap: mailbox.permit_daily_cap } : x));
+                          pushToast?.(`Permit cap updated for ${m.email}`, "success");
+                        } catch { pushToast?.("Failed to update permit cap", "error"); }
+                      }}
+                      className="sdr-compact w-20 rounded border border-slate-200 bg-white px-2 py-0.5 text-xs text-slate-800"
+                    />
+                    <span className="text-slate-400">({m.daily_send_limit ?? "—"} total)</span>
+                  </label>
+                </div>
               );
             })}
             <p className="mt-1 text-xs text-slate-400">Inbox daily limits are set in SDR → Mailboxes.</p>
@@ -93,9 +118,16 @@ export default function PermitsTab({ pushToast }: { pushToast?: (m: string, k?: 
 
       <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
         {btn("leads", "Leads", <Building2 className="h-4 w-4" />)}
+        {btn("sent", "Sent Log", <History className="h-4 w-4" />)}
         {btn("email", "Email Copy", <Mail className="h-4 w-4" />)}
       </div>
-      {sub === "leads" ? <OperatorWorkspace pushToast={pushToast} /> : <MsgpCopyView pushToast={pushToast} sendingActive={Boolean(settings?.active)} />}
+      {sub === "leads" ? (
+        <OperatorWorkspace pushToast={pushToast} />
+      ) : sub === "sent" ? (
+        <PermitSentLog pushToast={pushToast} />
+      ) : (
+        <MsgpCopyView pushToast={pushToast} sendingActive={Boolean(settings?.active)} />
+      )}
     </div>
   );
 }

@@ -2758,8 +2758,8 @@ const STAGE_TRIGGER_MAP = { AGC: "AGC", LBA: "LBA", CM: "CM", PB: "PB", OB: "PB"
 const VALID_TRIGGERS = ["AGC", "LBA", "CM", "PB"];
 
 // Write-back: set a lead's Project Stage in Pipedrive (and re-derive trigger),
-// and/or set a manual trigger_override (Postgres-only, no Pipedrive field).
-// Body: { project_stage?, trigger_override? } — trigger_override "" or "clear"
+// set a manual trigger_override (Postgres-only), and/or update & re-verify the contact's email.
+// Body: { project_stage?, trigger_override?, person_email? } — trigger_override "" or "clear"
 // removes the override and reverts to stage-derived.
 app.patch("/api/sdr/leads/:leadId", async (req, res) => {
   const { leadId } = req.params;
@@ -2767,10 +2767,17 @@ app.patch("/api/sdr/leads/:leadId", async (req, res) => {
   const hasTriggerField = Object.prototype.hasOwnProperty.call(req.body || {}, "trigger_override");
   const rawOverride = hasTriggerField ? String(req.body.trigger_override || "").trim().toUpperCase() : null;
   const override = rawOverride && rawOverride !== "CLEAR" ? rawOverride : null;
+  const hasEmailField = Object.prototype.hasOwnProperty.call(req.body || {}, "person_email");
+  const newEmail = hasEmailField ? String(req.body.person_email || "").trim().toLowerCase() : null;
   if (hasTriggerField && override && !VALID_TRIGGERS.includes(override)) {
     return res.status(400).json({ error: "trigger_override must be AGC/LBA/CM/PB or empty" });
   }
-  if (!stage && !hasTriggerField) return res.status(400).json({ error: "project_stage or trigger_override required" });
+  if (hasEmailField && (!newEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail))) {
+    return res.status(400).json({ error: "Valid person_email required" });
+  }
+  if (!stage && !hasTriggerField && !hasEmailField) {
+    return res.status(400).json({ error: "project_stage, trigger_override, or person_email required" });
+  }
   if (!process.env.DATABASE_URL) return res.status(503).json({ error: "Database not configured" });
   try {
     // Ungated before this: any SDR could rewrite the Project Stage of any lead in the client's
@@ -2783,10 +2790,43 @@ app.patch("/api/sdr/leads/:leadId", async (req, res) => {
       if (!process.env.PIPEDRIVE_API_TOKEN) return res.status(503).json({ error: "Pipedrive not configured" });
       await pipedriveClient.updateLead(leadId, { [PD_STAGE_FIELD]: stage });
     }
+    // Email update writes back to the Pipedrive person (keeping old addresses as secondary)
+    // and immediately runs email verification so the rep sees the verdict in place.
+    let emailPatch = null;
+    if (hasEmailField && newEmail) {
+      const curRow = await pool.query(`SELECT person_id FROM sdr_lead_state WHERE pipedrive_lead_id = $1`, [leadId]);
+      const personId = curRow.rows[0]?.person_id;
+      if (personId && process.env.PIPEDRIVE_API_TOKEN) {
+        const person = await pipedriveClient.getPerson(personId);
+        const existing = Array.isArray(person?.email)
+          ? person.email.filter((e) => e && typeof e.value === "string" && e.value.trim())
+          : [];
+        const updatedEmails = [{ value: newEmail, primary: true, label: "work" }];
+        for (const entry of existing) {
+          if (entry.value.trim().toLowerCase() !== newEmail) {
+            updatedEmails.push({ ...entry, primary: false });
+          }
+        }
+        await pipedriveClient.updatePerson(personId, { email: updatedEmails });
+      }
+      let verifyStatus = null;
+      let verifyFlag = null;
+      if (emailVerify.verifyEnabled()) {
+        try {
+          const v = await emailVerify.verifyEmail(newEmail);
+          if (!v?.skipped) {
+            verifyStatus = emailVerify.canonicalVerdict(v?.status);
+            if (verifyStatus === "invalid" || verifyStatus === "disposable") verifyFlag = "email_bad";
+          }
+        } catch (ve) {
+          console.warn("PATCH /api/sdr/leads/:leadId email verify failed:", ve.message);
+        }
+      }
+      emailPatch = { email: newEmail, verifyStatus, verifyFlag };
+    }
     // Single typed UPDATE handles every case: stage-only keeps the override;
     // override set wins; override="" reverts trigger_type to stage-derived from
     // the row's own project_stage. Explicit ::casts avoid NULL type inference.
-    // $1 stage(or null), $2 hasTriggerField(bool), $3 override(or null), $4 leadId.
     const { rows } = await pool.query(
       `UPDATE sdr_lead_state SET
          project_stage = COALESCE($1::text, project_stage),
@@ -2797,10 +2837,15 @@ app.patch("/api/sdr/leads/:leadId", async (req, res) => {
              WHEN 'AGC' THEN 'AGC' WHEN 'LBA' THEN 'LBA' WHEN 'CM' THEN 'CM'
              WHEN 'PB' THEN 'PB' WHEN 'OB' THEN 'PB' WHEN 'PRE-BID' THEN 'PB'
              ELSE NULL END
-         )
+         ),
+         person_email = COALESCE($5::text, person_email),
+         resolved_email = CASE WHEN $5::text IS NOT NULL THEN $5::text ELSE resolved_email END,
+         email_verify_status = CASE WHEN $5::text IS NOT NULL THEN $6::text ELSE email_verify_status END,
+         email_verified_at = CASE WHEN $5::text IS NOT NULL AND $6::text IS NOT NULL THEN NOW() WHEN $5::text IS NOT NULL THEN NULL ELSE email_verified_at END,
+         email_flag = CASE WHEN $5::text IS NOT NULL THEN $7::text ELSE email_flag END
        WHERE pipedrive_lead_id = $4
-       RETURNING project_stage, trigger_type, trigger_override`,
-      [stage, hasTriggerField, override, leadId],
+       RETURNING project_stage, trigger_type, trigger_override, person_email, resolved_email, email_verify_status, email_flag`,
+      [stage, hasTriggerField, override, leadId, emailPatch?.email ?? null, emailPatch?.verifyStatus ?? null, emailPatch?.verifyFlag ?? null],
     );
     res.json({ ok: true, ...(rows[0] || {}) });
   } catch (err) {

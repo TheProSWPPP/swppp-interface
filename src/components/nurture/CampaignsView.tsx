@@ -81,15 +81,17 @@ function CampaignRow({ c, admin, lists, busy, expanded, onToggle, setBusy, reloa
   const [dupName, setDupName] = useState(`${c.name} (copy)`);
   const [dupList, setDupList] = useState<string>(""); // string so the controlled <select> matches its option values
   const [showDup, setShowDup] = useState(false);
+  const [showSchedule, setShowSchedule] = useState(false);
+  const [scheduleAt, setScheduleAt] = useState("");
 
-  // Don't leave a stale confirm bar / duplicate panel open when the row is collapsed
-  useEffect(() => { if (!expanded) { setConfirm(null); setShowDup(false); } }, [expanded]);
+  // Don't leave a stale confirm bar / duplicate / schedule panel open when the row is collapsed
+  useEffect(() => { if (!expanded) { setConfirm(null); setShowDup(false); setShowSchedule(false); } }, [expanded]);
 
   const run = async (fn: () => Promise<unknown>, okMsg: string) => {
     setBusy(true);
     try { await fn(); toast("success", okMsg); reload(); }
     catch (e) { toast("error", (e as Error).message); }
-    finally { setBusy(false); setConfirm(null); setShowDup(false); }
+    finally { setBusy(false); setConfirm(null); setShowDup(false); setShowSchedule(false); }
   };
 
   const isDraft = c.status === "draft";
@@ -128,9 +130,35 @@ function CampaignRow({ c, admin, lists, busy, expanded, onToggle, setBusy, reloa
             <a href={brevoUrl("campaign", c.id)} target="_blank" rel="noreferrer" className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 min-h-11 text-sm text-slate-600 hover:bg-slate-50 inline-flex items-center gap-1.5">Edit design <ExternalLink className="h-3.5 w-3.5" /></a>
             <button disabled={busy} onClick={() => setShowDup((v) => !v)} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 min-h-11 text-sm text-slate-600 hover:bg-slate-50">Duplicate</button>
             {admin && isQueued && <button disabled={busy} onClick={() => setConfirm("suspend")} className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 min-h-11 text-sm font-semibold text-amber-700 hover:bg-amber-100">Cancel send</button>}
+            {admin && isDraft && <button disabled={busy} onClick={() => setShowSchedule((v) => !v)} className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 min-h-11 text-sm font-semibold text-sky-700 hover:bg-sky-100">Schedule</button>}
             {admin && isDraft && <button disabled={busy} onClick={() => setConfirm("send")} className="rounded-lg bg-emerald-600 px-3 py-1.5 min-h-11 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50">Send now</button>}
             {admin && isDraft && <button disabled={busy} onClick={() => setConfirm("delete")} className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 min-h-11 text-sm font-semibold text-rose-700 hover:bg-rose-50">Delete</button>}
           </div>
+          {showSchedule && (
+            <div className="rounded-xl border border-sky-200 bg-white p-3 space-y-2">
+              <label className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Schedule send time (your local timezone)</label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="datetime-local"
+                  aria-label="Campaign schedule date and time"
+                  value={scheduleAt}
+                  onChange={(e) => setScheduleAt(e.target.value)}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 min-h-11 text-sm"
+                />
+                <button
+                  type="button"
+                  disabled={busy || !scheduleAt}
+                  onClick={() => {
+                    const iso = new Date(scheduleAt).toISOString();
+                    run(() => nurtureApi.campaignSchedule(c.id, iso), "Campaign scheduled.");
+                  }}
+                  className="rounded-lg bg-sky-600 px-3 py-1.5 min-h-11 text-sm font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
+                >
+                  Confirm schedule
+                </button>
+              </div>
+            </div>
+          )}
           {showDup && (
             <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
               <input aria-label="New campaign name" value={dupName} onChange={(e) => setDupName(e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-1.5 min-h-11 text-sm" placeholder="New campaign name" />

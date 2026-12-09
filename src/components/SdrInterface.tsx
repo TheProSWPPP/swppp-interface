@@ -589,6 +589,7 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
   const [lane, setLane] = useState<OutreachLane>(() => getLane());
   const [tab, setTab] = useState<SdrTab>("dashboard");
   const [queueInitialFilter,setQueueInitialFilter]=useState<"open"|"failed">("open");
+  const [leadsPreset, setLeadsPreset] = useState<"default" | "fresh" | "bad">("default");
   const [recentRepliesContext, setRecentRepliesContext] = useState<ReplyContext | null>(null);
   const [nurtureTab, setNurtureTab] = useState<NurtureTab>("campaigns");
   const [drillListId, setDrillListId] = useState<number | null>(null);
@@ -797,14 +798,14 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
         onLaneChange={switchLane} onSignOut={onSignOut}
         badges={{engaged:hotCount,inbox:inboxNeedsReply}} hidden={linkedinOn?[]:["linkedin"]}
         notifications={<NotificationBell threads={needsReplyThreads} hotLeads={hotLeads} onOpenThread={goInbox} onOpenLead={openHotLead} />}
-        onNavigate={(value) => { if(value === "queue") setQueueInitialFilter("open"); setRecentRepliesContext(null); if (lane === "cold") setTab(value as SdrTab); else { setNurtureTab(value as NurtureTab); if (value !== "automations") setDrillListId(null); } }}>
+        onNavigate={(value) => { if(value === "queue") setQueueInitialFilter("open"); if (value === "leads") setLeadsPreset("default"); setRecentRepliesContext(null); if (lane === "cold") setTab(value as SdrTab); else { setNurtureTab(value as NurtureTab); if (value !== "automations") setDrillListId(null); } }}>
       {lane === "cold" ? (
         <>
-          {tab === "leads" && <LeadsView user={user} pushToast={push} onGenerated={() => setTab("queue")} />}
+          {tab === "leads" && <LeadsView key={leadsPreset} initialPreset={leadsPreset} user={user} pushToast={push} onGenerated={() => setTab("queue")} />}
           {tab === "queue" && <QueueView key={queueInitialFilter} initialFilter={queueInitialFilter} user={user} mailboxById={mailboxById} pushToast={push} />}
           {tab === "engaged" && <EngagedView pushToast={push} />}
           {tab === "inbox" && (recentRepliesContext ? <RecentRepliesInbox key={JSON.stringify(recentRepliesContext)} context={recentRepliesContext} onBack={() => { setRecentRepliesContext(null); setTab("dashboard"); }} onOpenThread={goInbox} onOpenProject={setDeepLeadId} /> : <InboxView user={user} pushToast={push} pending={pendingInbox} onConsumed={() => setPendingInbox(null)} onOpenLead={setDeepLeadId} />)}
-          {tab === "dashboard" && <Suspense fallback={<div className="py-12 text-center text-sm text-slate-500">Loading dashboard…</div>}><SdrDashboard user={user} onOpenReplies={(context) => { setRecentRepliesContext(context); setTab("inbox"); }} mailboxes={Object.values(mailboxById)} onNavigate={(target) => { setRecentRepliesContext(null); if(target === "queue-failed") {setQueueInitialFilter("failed");setTab("queue");} else if (["leads", "queue", "inbox", "mailboxes", "templates"].includes(target)) {if(target === "queue") setQueueInitialFilter("open");setTab(target as SdrTab);} }} /></Suspense>}
+          {tab === "dashboard" && <Suspense fallback={<div className="py-12 text-center text-sm text-slate-500">Loading dashboard…</div>}><SdrDashboard user={user} onOpenReplies={(context) => { setRecentRepliesContext(context); setTab("inbox"); }} mailboxes={Object.values(mailboxById)} onNavigate={(target) => { setRecentRepliesContext(null); if(target === "queue-failed") {setQueueInitialFilter("failed");setTab("queue");} else if (target === "leads-bad") { setLeadsPreset("bad"); setTab("leads"); } else if (target === "leads-fresh") { setLeadsPreset("fresh"); setTab("leads"); } else if (["leads", "queue", "inbox", "mailboxes", "templates"].includes(target)) {if(target === "queue") setQueueInitialFilter("open"); if(target === "leads") setLeadsPreset("default"); setTab(target as SdrTab);} }} /></Suspense>}
           {tab === "mailboxes" && <MailboxesView user={user} />}
           {(tab === "templates" || tab === "sequences") && <MessagingView user={user} pushToast={push} />}
           {tab === "permits" && <PermitsTab pushToast={(m, k) => push(k ?? "success", m)} />}
@@ -942,10 +943,12 @@ function formatDate(iso: string | null): string {
 }
 
 function LeadsView({
+  initialPreset = "default",
   user,
   pushToast,
   onGenerated,
 }: {
+  initialPreset?: "default" | "fresh" | "bad";
   user: SdrUser;
   pushToast: (kind: "success" | "error", text: string) => void;
   onGenerated?: () => void;
@@ -955,11 +958,11 @@ function LeadsView({
   const [filterOpts, setFilterOpts] = useState<SdrLeadFilters | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [statusFilter, setStatusFilter] = useState<LeadStatusFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<LeadStatusFilter>(initialPreset === "fresh" ? "fresh" : "all");
   const [triggerFilter, setTriggerFilter] = useState<LeadTriggerFilter>("all");
   const [stageFilter, setStageFilter] = useState<string>("all");
   const [sourceFilter, setSourceFilter] = useState<string>("all");
-  const [emailBadFilter, setEmailBadFilter] = useState(false);
+  const [emailBadFilter, setEmailBadFilter] = useState(initialPreset === "bad");
   const [query, setQuery] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [sort, setSort] = useState<LeadSortKey>("last_contact");
@@ -1385,6 +1388,8 @@ function LeadDetailDrawer({
   const [noteOpen, setNoteOpen] = useState(false);
   const [stageEdit, setStageEdit] = useState<string>("");
   const [savingStage, setSavingStage] = useState(false);
+  const [emailEdit, setEmailEdit] = useState<string>("");
+  const [savingEmail, setSavingEmail] = useState(false);
   const [savingTrigger, setSavingTrigger] = useState(false);
   const [showActivity, setShowActivity] = useState(false);
 
@@ -1394,7 +1399,13 @@ function LeadDetailDrawer({
     setError(null);
     sdrApi
       .leadDetail(leadId)
-      .then((d) => { if (!cancelled) { setDetail(d); setStageEdit(d.lead?.project_stage || ""); } })
+      .then((d) => {
+        if (!cancelled) {
+          setDetail(d);
+          setStageEdit(d.lead?.project_stage || "");
+          setEmailEdit(d.lead?.person_email || "");
+        }
+      })
       .catch((e) => { if (!cancelled) setError((e as Error).message); });
     return () => { cancelled = true; };
   }, [leadId, reloadKey]);
@@ -1416,6 +1427,25 @@ function LeadDetailDrawer({
       pushToast("error", `Couldn't update stage: ${(e as Error).message}`);
     } finally {
       setSavingStage(false);
+    }
+  }
+
+  async function saveEmail() {
+    const trimmed = emailEdit.trim().toLowerCase();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      pushToast("error", "Enter a valid email address.");
+      return;
+    }
+    setSavingEmail(true);
+    try {
+      const r = await sdrApi.updateLeadEmail(leadId, trimmed);
+      const statusLabel = r.email_verify_status ? ` (${r.email_verify_status})` : "";
+      pushToast(r.email_flag === "email_bad" ? "error" : "success", `Email updated${statusLabel}.`);
+      reload();
+    } catch (e) {
+      pushToast("error", `Couldn't update email: ${(e as Error).message}`);
+    } finally {
+      setSavingEmail(false);
     }
   }
 
@@ -1530,6 +1560,46 @@ function LeadDetailDrawer({
             <div className="py-12 text-center text-sm text-slate-400">Loading…</div>
           ) : (
             <div className="space-y-5">
+              {/* Plain-English Outreach Readiness Banner */}
+              {lead && (() => {
+                const eff = effectiveContactStatus(lead.outreach_status, lead.send_status, lead.days_since_outgoing);
+                const verify = (lead.email_verify_status || "").toLowerCase();
+                let tone = "border-emerald-200 bg-emerald-50 text-emerald-900";
+                let headline = "Ready for outreach";
+                let sub = "Fresh lead with a verified email and active outreach trigger.";
+                if (eff === "sequenced") {
+                  tone = "border-sky-200 bg-sky-50 text-sky-900";
+                  headline = "Already in sequence";
+                  sub = lead.send_status ? `Current stage: ${SEND_STAGE_LABEL[lead.send_status] || lead.send_status}.` : "This lead has already been enrolled.";
+                } else if (eff === "contacted_recent" || eff === "contacted_stale") {
+                  tone = "border-amber-200 bg-amber-50 text-amber-900";
+                  headline = eff === "contacted_recent" ? "Recently contacted (cooldown)" : "Previously contacted";
+                  sub = lead.days_since_outgoing != null ? `Contact was emailed ${lead.days_since_outgoing} day${lead.days_since_outgoing === 1 ? "" : "s"} ago in Pipedrive.` : "Prior outreach is recorded in Pipedrive.";
+                } else if (lead.email_flag === "email_bad" || verify === "invalid" || verify === "disposable" || !lead.person_email) {
+                  tone = "border-rose-200 bg-rose-50 text-rose-900";
+                  headline = !lead.person_email ? "Blocked: Missing contact email" : "Blocked: Bad email address";
+                  sub = "Update the contact email below to re-verify and unlock outreach.";
+                } else if (!lead.trigger_type) {
+                  tone = "border-amber-200 bg-amber-50 text-amber-900";
+                  headline = "Blocked: No outreach trigger";
+                  sub = "Set a Project Stage or manual Outreach Trigger below so the system knows which sequence to use.";
+                } else if (verify === "soft" || verify === "catch_all" || verify === "unknown") {
+                  tone = "border-amber-200 bg-amber-50 text-amber-900";
+                  headline = "Catch-all / uncertain email";
+                  sub = "Auto-outreach sends catch-all addresses in small protected batches to prevent bounces.";
+                } else if (verify !== "valid") {
+                  tone = "border-amber-200 bg-amber-50 text-amber-900";
+                  headline = "Waiting on email verification";
+                  sub = "This address hasn't been verified yet. Save or re-verify below, or wait for the verification pass.";
+                }
+                return (
+                  <div className={cn("rounded-xl border px-4 py-3 text-sm", tone)}>
+                    <div className="font-semibold">{headline}</div>
+                    <div className="mt-0.5 text-xs opacity-90">{sub}</div>
+                  </div>
+                );
+              })()}
+
               {/* Snapshot */}
               <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
                 <DrawerField label="Contact" value={lead?.person_name} />
@@ -1592,6 +1662,30 @@ function LeadDetailDrawer({
                   />
                 )}
               </dl>
+
+              {/* Editable contact email (writes back to Pipedrive + re-verifies in place) */}
+              <div className="rounded-xl border border-slate-200 p-3">
+                <div className="text-xs font-medium text-slate-400">Contact email</div>
+                <div className="mt-1.5 flex items-center gap-2">
+                  <input
+                    type="email"
+                    aria-label="Contact email"
+                    value={emailEdit}
+                    onChange={(e) => setEmailEdit(e.target.value)}
+                    placeholder="name@company.com"
+                    className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={saveEmail}
+                    disabled={savingEmail || !emailEdit.trim()}
+                    className="rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-40"
+                  >
+                    {savingEmail ? "Verifying…" : emailEdit.trim().toLowerCase() === (lead?.person_email || "").toLowerCase() ? "Re-verify" : "Save & verify"}
+                  </button>
+                </div>
+                <p className="mt-1.5 text-xs text-slate-400">Updates the primary email on the Pipedrive contact and checks deliverability immediately.</p>
+              </div>
 
               {/* Editable stage (writes back to Pipedrive, re-derives trigger) */}
               <div className="rounded-xl border border-slate-200 p-3">
@@ -2285,6 +2379,8 @@ function QueueView({
   const [error, setError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkProgress, setBulkProgress] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<"open" | "all" | "failed">(initialFilter);
   const [queueSettings, setQueueSettings] = useState<SdrSettings | null>(null);
   useEffect(() => { sdrApi.getSettings().then((d) => setQueueSettings(d.settings)).catch(() => {}); }, []);
@@ -2454,6 +2550,69 @@ function QueueView({
     }
   }
 
+  const openSelectable = useMemo(
+    () => filtered.filter((d) => ["pending", "approved", "edited"].includes(d.status)),
+    [filtered],
+  );
+  const selectedDrafts = useMemo(
+    () => openSelectable.filter((d) => selectedIds.has(d.id)),
+    [openSelectable, selectedIds],
+  );
+
+  function toggleSelect(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  async function onBulkApprove() {
+    const targets = selectedDrafts.filter((d) => d.apollo_sequence_id && d.assigned_mailbox_id);
+    if (!targets.length) { pushToast("error", "Selected drafts need a sequence and mailbox assigned."); return; }
+    if (!window.confirm(`Approve and send ${targets.length} selected draft${targets.length === 1 ? "" : "s"} now?`)) return;
+    let ok = 0, failed = 0;
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        setBulkProgress(`Sending ${i + 1} of ${targets.length}…`);
+        try {
+          await sdrApi.approveAndSendDraft(targets[i].id, targets[i], false);
+          ok++;
+        } catch {
+          failed++;
+        }
+      }
+      setSelectedIds(new Set());
+      pushToast(failed > 0 && ok === 0 ? "error" : "success", `Sent ${ok} draft${ok === 1 ? "" : "s"}${failed ? ` · ${failed} skipped or failed (check Queue)` : ""}.`);
+      await load();
+    } finally {
+      setBulkProgress(null);
+    }
+  }
+
+  async function onBulkReject() {
+    if (!selectedDrafts.length) return;
+    const reason = window.prompt(`Reject ${selectedDrafts.length} selected draft${selectedDrafts.length === 1 ? "" : "s"}? Reason:`, "Not a good fit");
+    if (reason === null) return;
+    let ok = 0, failed = 0;
+    try {
+      for (let i = 0; i < selectedDrafts.length; i++) {
+        setBulkProgress(`Rejecting ${i + 1} of ${selectedDrafts.length}…`);
+        try {
+          await sdrApi.rejectDraft(selectedDrafts[i].id, reason.trim() || "(no reason given)", selectedDrafts[i]);
+          ok++;
+        } catch {
+          failed++;
+        }
+      }
+      setSelectedIds(new Set());
+      pushToast(failed > 0 && ok === 0 ? "error" : "success", `Rejected ${ok} draft${ok === 1 ? "" : "s"}${failed ? ` · ${failed} failed` : ""}.`);
+      await load();
+    } finally {
+      setBulkProgress(null);
+    }
+  }
+
   return (
     <div>
       <h1 className="mb-2 text-2xl font-semibold text-slate-900">{statusFilter === "failed" ? "Recent failed drafts" : "Outreach queue"}</h1>
@@ -2562,6 +2721,48 @@ function QueueView({
         </div>
       )}
 
+      {drafts && filtered.length > 0 && openSelectable.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
+            <input
+              type="checkbox"
+              checked={selectedDrafts.length > 0 && selectedDrafts.length === openSelectable.length}
+              onChange={(e) => setSelectedIds(e.target.checked ? new Set(openSelectable.map((d) => d.id)) : new Set())}
+              disabled={!!bulkProgress}
+            />
+            {selectedDrafts.length > 0 ? `${selectedDrafts.length} selected` : `Select all open (${openSelectable.length})`}
+          </label>
+          {selectedDrafts.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={onBulkApprove}
+                disabled={!!bulkProgress}
+                className="sdr-compact rounded-lg bg-brand-600 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-500 disabled:opacity-50"
+              >
+                {bulkProgress || `Approve & send (${selectedDrafts.length})`}
+              </button>
+              <button
+                type="button"
+                onClick={onBulkReject}
+                disabled={!!bulkProgress}
+                className="sdr-compact rounded-lg border border-rose-200 bg-white px-3 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+              >
+                Reject ({selectedDrafts.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                disabled={!!bulkProgress}
+                className="sdr-compact ml-auto text-xs text-slate-500 hover:text-slate-700"
+              >
+                Clear
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
       <div className="space-y-2">
         {filtered.map((d) => (
           <DraftRow
@@ -2573,7 +2774,9 @@ function QueueView({
             mailbox={d.assigned_mailbox_id ? mailboxById[d.assigned_mailbox_id] : undefined}
             expanded={expandedId === d.id}
             onToggle={() => setExpandedId(expandedId === d.id ? null : d.id)}
-            busy={busyId === d.id}
+            busy={busyId === d.id || !!bulkProgress}
+            selected={["pending", "approved", "edited"].includes(d.status) ? selectedIds.has(d.id) : undefined}
+            onSelect={["pending", "approved", "edited"].includes(d.status) ? () => toggleSelect(d.id) : undefined}
             onApprove={onApprove}
             onReject={onReject}
             onSaveEdit={onSaveEdit}
@@ -2603,6 +2806,8 @@ export function DraftRow({
   expanded,
   onToggle,
   busy,
+  selected,
+  onSelect,
   onApprove,
   onReject,
   onSaveEdit,
@@ -2620,6 +2825,8 @@ export function DraftRow({
   expanded: boolean;
   onToggle: () => void;
   busy: boolean;
+  selected?: boolean;
+  onSelect?: () => void;
   onApprove: (draft: SdrDraft) => void;
   onReject: (draft: SdrDraft, reason: string) => void;
   onSaveEdit: (draft: SdrDraft, subject: string, body: string) => void;
@@ -2650,7 +2857,13 @@ export function DraftRow({
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-      <button onClick={()=>{if(!expanded)loadCurrentDraft();onToggle();}} className="w-full px-4 py-3 flex items-center gap-3 hover:bg-slate-50 text-left">
+      <div className="flex items-center hover:bg-slate-50">
+        {onSelect && (
+          <label className="flex items-center pl-4 pr-1 py-3 cursor-pointer" onClick={(e) => e.stopPropagation()}>
+            <input type="checkbox" checked={Boolean(selected)} onChange={onSelect} disabled={busy} aria-label={`Select draft for ${draft.contact_email_snapshot}`} />
+          </label>
+        )}
+        <button onClick={()=>{if(!expanded)loadCurrentDraft();onToggle();}} className="flex-1 min-w-0 px-4 py-3 flex items-center gap-3 text-left">
         {expanded ? (
           <ChevronDown className="h-4 w-4 text-slate-400 flex-shrink-0" />
         ) : (
@@ -2683,6 +2896,7 @@ export function DraftRow({
           Pipedrive
         </a>
       </button>
+      </div>
 
       {expanded && (
         <div className="border-t border-slate-100 px-4 py-4 bg-slate-50/50 space-y-3">
