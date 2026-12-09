@@ -304,6 +304,7 @@ export interface SdrLeadsQuery {
   stage?: string;
   source?: string; // outreach source: pipedrive | interface | none
   origin?: "bid_invite"; // bid-sheet leads only (Lead Origin "Bid Invite...")
+  email_flag?: string;
   q?: string;
   sort?: string;
   dir?: "asc" | "desc";
@@ -725,7 +726,8 @@ export const sdrApi = {
   replacementContext: (id:string) => sdrFetch<DraftReplacementContext>(`/api/sdr/drafts/${id}/replacement-context`),
   createReplacementDraft: (draft:SdrDraft,currentContextHash:string,reason:string) => sdrFetch<{draft:SdrDraft}>(`/api/sdr/drafts/${draft.id}/replacement`,{method:'POST',body:JSON.stringify({expectedDraftId:draft.id,...draftVersion(draft),currentContextHash,reason})}),
 
-  engagementSummary: () => sdrFetch<SdrEngagementSummary>("/api/sdr/engagement/summary"),
+  engagementSummary: (opts?: { engagedOnly?: boolean }) =>
+    sdrFetch<SdrEngagementSummary>(opts?.engagedOnly ? "/api/sdr/engagement/summary?engaged_only=true" : "/api/sdr/engagement/summary"),
 
   listSequences: () => sdrFetch<{ sequences: SdrSequence[]; coverage?: "complete" | "partial"; errorCategory?:string|null }>("/api/sdr/sequences"),
 
@@ -772,6 +774,7 @@ export const sdrApi = {
     if (params?.stage) qs.set("stage", params.stage);
     if (params?.source) qs.set("source", params.source);
     if (params?.origin) qs.set("origin", params.origin);
+    if (params?.email_flag) qs.set("email_flag", params.email_flag);
     if (params?.q) qs.set("q", params.q);
     if (params?.sort) qs.set("sort", params.sort);
     if (params?.dir) qs.set("dir", params.dir);

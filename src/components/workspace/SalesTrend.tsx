@@ -4,12 +4,17 @@ import type {MetricsResponse} from '../../lib/sdrMetricsApi';
 import {changeText} from '../../lib/salesComparison';
 import {monthlySales} from '../sdr/dashboard/salesMonths';
 import {salesAmount,changeTone,comparable,monthMetric,trendMonths,type SalesMeasure,type TrendMonth} from './salesChartData';
+import {salesSourceOf} from './salesLabels';
 
 const monthLabel=(month:string)=>new Date(month+'-15T12:00:00Z').toLocaleDateString('en-US',{month:'short',year:'numeric',timeZone:'America/Chicago'});
-const measures:{id:SalesMeasure;label:string}[]=[{id:'sales',label:'Sales won'},{id:'revenue',label:'Revenue'},{id:'average',label:'Average sale'}];
+const crmMeasures:{id:SalesMeasure;label:string}[]=[{id:'sales',label:'Sales won'},{id:'revenue',label:'Revenue'},{id:'average',label:'Average sale'}];
+const orderMeasures:{id:SalesMeasure;label:string}[]=[{id:'sales',label:'Orders'},{id:'revenue',label:'Order revenue'},{id:'average',label:'Average order'}];
 
 export default function SalesTrend({data,inProgress,previous,monthBaseline,comparisonLabel,comparisonLoading,onOpenMonth}:{data:MetricsResponse;inProgress?:MetricsResponse;previous?:MetricsResponse;monthBaseline?:MetricsResponse;comparisonLabel:string;comparisonLoading:boolean;onOpenMonth:(from:string,to:string)=>void}) {
   const id=useId();
+  const isOrders=salesSourceOf(data)==='orders';
+  const measures=isOrders?orderMeasures:crmMeasures;
+  const countUnit=isOrders?'orders':'sales';
   const [measure,setMeasure]=useState<SalesMeasure>('sales');
   const [style,setStyle]=useState<'bars'|'line'>('bars');
   const [compare,setCompare]=useState(false);
@@ -52,7 +57,7 @@ export default function SalesTrend({data,inProgress,previous,monthBaseline,compa
 
   return <>
     <section className="sales-trend" aria-labelledby={`${id}-title`} data-measure={measure}>
-      <div className="sales-trend-heading"><div><h2 id={`${id}-title`}>Monthly performance</h2><p>Counts Pipedrive deals marked won. Staff sometimes mark them in batches.</p></div>
+      <div className="sales-trend-heading"><div><h2 id={`${id}-title`}>Monthly performance</h2><p>{isOrders?'Counts website intake orders and Trello job records by received date.':'Counts Pipedrive deals marked won. Staff sometimes mark them in batches.'}</p></div>
         <div className="sales-segments" role="group" aria-label="Chart metric">{measures.map(item=><button key={item.id} aria-pressed={measure===item.id} onClick={()=>setMeasure(item.id)}>{item.label}</button>)}</div>
       </div>
       <div className="sales-chart-toolbar"><div className="sales-chart-legend"><span><i/>{measures.find(item=>item.id===measure)?.label}</span>{rows.some(row=>row.inProgress)&&<span><i className="is-in-progress"/>In progress</span>}{compare&&<span><i className="is-previous"/>{comparisonLabel}</span>}{warnings.length>0&&<span className="sales-review-key"><i/>Date review</span>}</div>
@@ -76,14 +81,14 @@ export default function SalesTrend({data,inProgress,previous,monthBaseline,compa
               </g>;
             })}
           </svg>
-          <div className="sales-chart-hitareas" style={{left:`${left/width*100}%`,right:`${right/width*100}%`,gridTemplateColumns:`repeat(${rows.length},minmax(0,1fr))`}}>{rows.map((row,index)=><button key={row.month} aria-label={`${monthLabel(row.month)}${row.inProgress?' so far':''}: ${salesAmount(values[index],measure!=='sales')}${measure==='sales'?' sales':''}${warnings.some(w=>w.month===row.month)?', dates need review':''}`} aria-pressed={selected===row.month} onMouseEnter={()=>setHovered(row.month)} onFocus={()=>setHovered(row.month)} onBlur={()=>setHovered(null)} onClick={()=>inspect(row.month)}/>)}</div>
-          {(hovered||selected)&&active&&<div className="sales-chart-tooltip" style={{left:`${Math.min(75,Math.max(3,x(activeIndex)/width*100-8))}%`}} aria-hidden="true"><strong>{monthLabel(active.month)}</strong><span>{salesAmount(values[activeIndex],measure!=='sales')}{measure==='sales'?' sales':''}</span>{active.inProgress&&<small>In progress</small>}{warnings.some(w=>w.month===active.month)&&<small>Dates need review</small>}{compare&&activePrior&&<small>{monthLabel(activePrior.month)}: {salesAmount(priorValues[activeIndex],measure!=='sales')}</small>}</div>}
+          <div className="sales-chart-hitareas" style={{left:`${left/width*100}%`,right:`${right/width*100}%`,gridTemplateColumns:`repeat(${rows.length},minmax(0,1fr))`}}>{rows.map((row,index)=><button key={row.month} aria-label={`${monthLabel(row.month)}${row.inProgress?' so far':''}: ${salesAmount(values[index],measure!=='sales')}${measure==='sales'?` ${countUnit}`:''}${warnings.some(w=>w.month===row.month)?', dates need review':''}`} aria-pressed={selected===row.month} onMouseEnter={()=>setHovered(row.month)} onFocus={()=>setHovered(row.month)} onBlur={()=>setHovered(null)} onClick={()=>inspect(row.month)}/>)}</div>
+          {(hovered||selected)&&active&&<div className="sales-chart-tooltip" style={{left:`${Math.min(75,Math.max(3,x(activeIndex)/width*100-8))}%`}} aria-hidden="true"><strong>{monthLabel(active.month)}</strong><span>{salesAmount(values[activeIndex],measure!=='sales')}{measure==='sales'?` ${countUnit}`:''}</span>{active.inProgress&&<small>In progress</small>}{warnings.some(w=>w.month===active.month)&&<small>Dates need review</small>}{compare&&activePrior&&<small>{monthLabel(activePrior.month)}: {salesAmount(priorValues[activeIndex],measure!=='sales')}</small>}</div>}
         </div>
       </div>}
       {active&&<div className="sales-month-inspector" aria-label="Selected month details"><div className="sales-month-title"><strong>{monthLabel(active.month)}</strong>{active.partialMonth&&<span>{active.inProgress?'In progress':'Partial month'}</span>}{warnings.some(w=>w.month===active.month)&&<span className="sales-review-label">Dates need review</span>}<button className="sales-month-open" onClick={()=>onOpenMonth(active.from,active.to)}>View month<ArrowUpRight size={16}/></button></div><dl>{measures.map(item=><div key={item.id}><dt>{item.label}</dt><dd>{salesAmount(monthMetric(rowData(active),active,item.id).state==='unavailable'?null:active[item.id],item.id!=='sales')}</dd>{compare&&<small className={`sales-change is-${changeTone(monthMetric(rowData(active),active,item.id),monthMetric(previous,activePrior,item.id))}`}>{delta(activeIndex,item.id)}</small>}</div>)}</dl></div>}
     </section>
     <section className="sales-breakdown" aria-labelledby={`${id}-breakdown`}><div className="sales-breakdown-heading"><h2 id={`${id}-breakdown`}>Month by month</h2><span>Change vs. prior month</span></div>
-      <div className="sales-table-scroll" role="region" aria-label="Monthly sales breakdown" tabIndex={0}><table><thead><tr><th scope="col">Month</th><th scope="col">Sales won</th><th scope="col">Revenue</th><th scope="col">Average sale</th><th scope="col">Sales change</th><th scope="col">Revenue change</th></tr></thead><tbody>{rows.map((row,index)=>{
+      <div className="sales-table-scroll" role="region" aria-label="Monthly sales breakdown" tabIndex={0}><table><thead><tr><th scope="col">Month</th><th scope="col">{measures[0].label}</th><th scope="col">{measures[1].label}</th><th scope="col">{measures[2].label}</th><th scope="col">{isOrders?'Orders change':'Sales change'}</th><th scope="col">Revenue change</th></tr></thead><tbody>{rows.map((row,index)=>{
         const baselineRows=monthBaseline?monthlySales(monthBaseline.activity,monthBaseline.window):priorRows;
         const prior=rows[index-1]||baselineRows.find(item=>item.to===row.from),source=index>0?data:monthBaseline||previous;
         const adjacent=prior?.to===row.from;

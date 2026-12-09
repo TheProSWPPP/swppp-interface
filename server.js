@@ -2420,6 +2420,13 @@ app.get("/api/sdr/leads", async (req, res) => {
     if (req.query.stage) addFilter("s.project_stage = $$", req.query.stage);
     // Bid invite leads only (Lead Origin "Bid Invite..."); they rank by lead score like the rest.
     if (req.query.origin === "bid_invite") where.push("lower(btrim(coalesce(s.lead_origin,''))) LIKE 'bid invite%'");
+    if (req.query.email_flag) {
+      const ef = String(req.query.email_flag);
+      if (ef === "email_bad") where.push("s.email_flag = 'email_bad'");
+      else if (ef === "unverified") where.push("(s.email_verify_status IS NULL OR s.email_verify_status NOT IN ('valid','soft','catch_all','unknown'))");
+      else if (ef === "valid") where.push("s.email_verify_status = 'valid'");
+      else if (ef === "soft") where.push("s.email_verify_status IN ('soft','catch_all','unknown')");
+    }
     // Outreach source filter (references the `ol` LATERAL below, which is in scope by the
     // time WHERE is evaluated): pipedrive | interface | none (never outreached).
     if (req.query.source) {
@@ -4530,7 +4537,7 @@ app.get("/api/sdr/templates", (req, res) => {
 app.get("/api/sdr/engagement/summary", async (req, res) => {
   if (!process.env.DATABASE_URL) return res.status(503).json({ error: "Database not configured" });
   try {
-    res.json(await buildEngagementSummary(pool, { user: req.sdrUser, companyId: process.env.SDR_CRM_COMPANY_ID }));
+    res.json(await buildEngagementSummary(pool, { user: req.sdrUser, companyId: process.env.SDR_CRM_COMPANY_ID, engagedOnly: req.query.engaged_only === "true" }));
   } catch (err) {
     if (!err.status || err.status >= 500) console.error("GET /api/sdr/engagement/summary error:", err);
     res.status(err.status || 500).json({ error: err.status ? err.message : "Failed to build engagement summary" });

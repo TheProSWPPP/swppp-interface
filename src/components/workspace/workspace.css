@@ -225,7 +225,7 @@
 .workspace-legacy :is(.max-w-4xl,.max-w-5xl) { max-width: 100%; }
 .workspace-shell .sdr-workspace-content :is(.rounded-lg,.rounded-xl,.rounded-2xl,.rounded-3xl) { border-radius: var(--workspace-radius); }
 .workspace-shell .sdr-workspace-content :is(.shadow,.shadow-sm,.shadow-md,.shadow-lg,.shadow-xl) { box-shadow: none; }
-.workspace-shell .sdr-workspace-content :where(button,input:not([type=checkbox]):not([type=radio]),select) { min-height: 44px; }
+.workspace-shell .sdr-workspace-content :where(button:not([role="switch"]):not(.sdr-compact):not([class*="h-5"]):not([class*="h-6"]):not([class*="h-7"]),input:not([type=checkbox]):not([type=radio]),select) { min-height: 44px; }
 .workspace-shell .sdr-workspace-content :where(button,a):hover { transform: none !important; }
 .workspace-shell .sdr-kpi-group .sdr-metric-unknown { color: #526579; }
 .workspace-shell .sdr-workspace-account button[aria-label^="Notifications"] > span { color: #112f43; font-size: 12px; min-width: 20px; height: 18px; }

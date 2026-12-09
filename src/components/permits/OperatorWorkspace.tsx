@@ -58,6 +58,7 @@ export default function OperatorWorkspace({
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [bulkChannel, setBulkChannel] = useState<"phone" | "email" | "mail">("mail");
   const [bulkBusy, setBulkBusy] = useState(false);
   const clearSel = () => setSelected(new Set());
   const toggleRow = (key: string) =>
@@ -97,17 +98,18 @@ export default function OperatorWorkspace({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search]);
 
-  // Bulk "mark contacted" — after a mail merge / call session on the ticked rows.
+  // Bulk "mark contacted" — after a mail merge / call session / email batch on the ticked rows.
   async function bulkMarkContacted() {
     const keys = [...selected];
-    if (!window.confirm(`Mark ${keys.length} compan${keys.length === 1 ? "y" : "ies"} as contacted?`)) return;
+    const channelLabel = bulkChannel === "phone" ? "called" : bulkChannel === "email" ? "emailed" : "mailed";
+    if (!window.confirm(`Mark ${keys.length} compan${keys.length === 1 ? "y" : "ies"} as ${channelLabel}?`)) return;
     setBulkBusy(true);
     try {
       let ok = 0;
       for (const k of keys) {
-        try { await logOutreach(k, "mailed", "mail"); ok++; } catch { /* skip one */ }
+        try { await logOutreach(k, channelLabel, bulkChannel); ok++; } catch { /* skip one */ }
       }
-      pushToast?.(`Marked ${ok} contacted`, "success");
+      pushToast?.(`Marked ${ok} as ${channelLabel}`, "success");
       clearSel();
       load(page);
     } finally { setBulkBusy(false); }
@@ -133,7 +135,11 @@ export default function OperatorWorkspace({
 
   const channelBtn = (key: Channel, label: React.ReactNode, count?: number) => (
     <button
-      onClick={() => { setChannel(key); setPage(1); }}
+      onClick={() => {
+        setChannel(key);
+        if (key !== "all") setBulkChannel(key);
+        setPage(1);
+      }}
       className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
         channel === key ? "bg-slate-800 text-white" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
       }`}
@@ -206,6 +212,17 @@ export default function OperatorWorkspace({
       {selected.size > 0 ? (
         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-sm">
           <span className="font-semibold text-brand-700">{selected.size} selected</span>
+          <select
+            aria-label="Outreach channel"
+            value={bulkChannel}
+            onChange={(e) => setBulkChannel(e.target.value as "phone" | "email" | "mail")}
+            disabled={bulkBusy}
+            className="rounded-lg border border-brand-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
+          >
+            <option value="mail">Mailed</option>
+            <option value="phone">Called</option>
+            <option value="email">Emailed</option>
+          </select>
           <button onClick={bulkMarkContacted} disabled={bulkBusy}
             className="rounded-lg bg-brand-600 px-3 py-1 text-xs font-semibold text-white hover:bg-brand-700 disabled:opacity-50">
             Mark contacted ({selected.size})
