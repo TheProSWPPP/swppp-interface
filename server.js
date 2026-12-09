@@ -1,7 +1,7 @@
 import {ensureContactLookups,registerImportContactLookup,lookupMessages} from './lib/importContactLookup.js';
 import {ensureImportReceipts,claimImportRow,completeImportRow,finalizeImportJob} from './lib/leadImportReceipts.js';
 import {fetchPublishedWordpressPosts} from './lib/wpPublishedInventory.js';
-import {stripGenerationMetadata,projectGenerationView,updateProject,mergeProjectPatch,mergePlanAnalysis,registerGenerationResultRoute} from './lib/projectGenerationResults.js';
+import {stripGenerationMetadata,projectGenerationView,updateProject,mergeProjectPatch,mergePlanAnalysis,registerGenerationResultRoute,callbackSecretValid} from './lib/projectGenerationResults.js';
 import {createApprovalObservationRecorder} from './lib/sdrApprovalObservations.js';
 import {registerApprovalObservationHealth} from './lib/sdrApprovalObservationHealth.js';
 import {registerSdrPreparationEvidenceRoutes} from './lib/sdrPreparationEvidenceRoutes.js';
@@ -241,7 +241,8 @@ async function callGemini(contentParts, timeoutMs = 180000) {
     throw new Error(`Gemini API error ${res.status}: ${errText.slice(0, 200)}`);
   }
   const json = await res.json();
-  const text = json.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  const parts = json.candidates?.[0]?.content?.parts || [];
+  const text = parts.filter((p) => !p?.thought && typeof p?.text === "string").map((p) => p.text).join("").trim();
   if (!text) throw new Error("Gemini returned empty response — PDF may be unreadable or too large.");
   const cleaned = text.replace(/^```json\s*/i, "").replace(/\s*```$/i, "").trim();
   let analysisData;
@@ -486,18 +487,18 @@ app.use((req, res, next) => {
     (process.env.SDR_CRM_OBSERVER_ENABLED === 'true' && req.path === '/api/sdr/crm/webhooks/pipedrive' && req.method === 'POST') ||
 // END OBSERVATION ADDITION
     (req.path === "/api/version" && req.method === "GET") ||
-    (req.path === "/api/projects" && req.method === "POST") ||
     (req.path === "/api/ai-content/callback" && req.method === "POST") ||
     (req.path === "/api/leads/upload/callback" && req.method === "POST") ||
     (req.path === "/api/leads/upload/rows/persist" && req.method === "POST") ||
     (req.path === "/api/abbreviation-cache" && (req.method === "GET" || req.method === "POST")) ||
     (req.path === "/api/seo-ideas/batch" && req.method === "POST") ||
-    (req.path === "/api/seo-ideas/known-keywords" && req.method === "GET" && req.query.callback_secret === N8N_CALLBACK_SECRET) ||
-    (req.path === "/api/seo-ideas/seeds" && req.method === "GET" && req.query.callback_secret === N8N_CALLBACK_SECRET) ||
-    (req.path === "/api/seo-ideas/existing-articles" && req.method === "GET" && req.query.callback_secret === N8N_CALLBACK_SECRET) ||
-    (req.path === "/api/sdr/events/ingest" && req.method === "POST" && req.query.callback_secret === N8N_CALLBACK_SECRET) ||
-    (req.path === "/api/sdr/drafts/generate" && req.method === "POST" && req.query.callback_secret === N8N_CALLBACK_SECRET) ||
-    (req.path === "/api/sdr/verify/lead" && req.method === "POST" && req.query.callback_secret === N8N_CALLBACK_SECRET) ||
+    (req.path === "/api/seo-ideas/known-keywords" && req.method === "GET" && callbackSecretValid(String(req.query.callback_secret || ""), N8N_CALLBACK_SECRET)) ||
+    (req.path === "/api/seo-ideas/seeds" && req.method === "GET" && callbackSecretValid(String(req.query.callback_secret || ""), N8N_CALLBACK_SECRET)) ||
+    (req.path === "/api/seo-ideas/existing-articles" && req.method === "GET" && callbackSecretValid(String(req.query.callback_secret || ""), N8N_CALLBACK_SECRET)) ||
+    (req.path === "/api/sdr/events/ingest" && req.method === "POST" && callbackSecretValid(String(req.query.callback_secret || ""), N8N_CALLBACK_SECRET)) ||
+    (req.path === "/api/sdr/drafts/generate" && req.method === "POST" && callbackSecretValid(String(req.query.callback_secret || ""), N8N_CALLBACK_SECRET)) ||
+    (req.path === "/api/sdr/verify/lead" && req.method === "POST" && callbackSecretValid(String(req.query.callback_secret || ""), N8N_CALLBACK_SECRET)) ||
+    (/^\/api\/projects\/[^/]+\/generation-results$/.test(req.path) && req.method === "POST" && callbackSecretValid(req.get("X-N8N-Callback-Secret") || "", N8N_CALLBACK_SECRET)) ||
     (req.path.startsWith("/api/sdr/track/") && req.method === "GET") ||
     // Google redirects the OAuth consent back here without our bearer token; the
     // signed `state` param carries identity + CSRF protection (verified in the handler).
@@ -509,7 +510,7 @@ app.use((req, res, next) => {
   if (
     /^\/api\/leads\/upload\/[^/]+\/rows(\/[^/]+)?$/.test(req.path) &&
     (req.method === "GET" || req.method === "PATCH") &&
-    req.query.callback_secret === N8N_CALLBACK_SECRET
+    callbackSecretValid(String(req.query.callback_secret || ""), N8N_CALLBACK_SECRET)
   ) {
     return next();
   }
@@ -523,6 +524,22 @@ app.use((req, res, next) => {
   const isSdrPreAuthRoute =
     (req.path === "/api/sdr/auth/login" && req.method === "POST") ||
     (req.path === "/api/sdr/auth/users" && req.method === "GET");
+
+  // Permit API routes (except direct CSV download link) require SDR JWT; mutating routes require admin.
+  if (req.path.toLowerCase().startsWith("/api/permits/") && req.path !== "/api/permits/export/leads-full.csv") {
+    const authHeader = req.headers.authorization || "";
+    if (authHeader.startsWith("Bearer ")) {
+      const claims = verifySdrJwt(authHeader.slice(7).trim());
+      if (claims) {
+        req.sdrUser = claims;
+        if (!["GET", "HEAD", "OPTIONS"].includes(req.method) && (claims.role !== "admin" || claims.machine)) {
+          return res.status(403).json({ error: "Admin access required for permit actions" });
+        }
+        return next();
+      }
+    }
+    return res.status(401).json({ error: "Unauthorized" });
+  }
 
   // SDR routes accept JWT bearer
   if (req.path.toLowerCase().startsWith("/api/sdr/") && !isSdrPreAuthRoute) {
@@ -569,10 +586,8 @@ const refusedSendTask = process.env.APOLLO_API_KEY
   ? ({ send }) => raiseRefusedSendTask(pool, { send }, { apollo: apolloClient, addActivity: (args) => pipedriveClient.addActivity(args) }) : null;
 const refusedSendNote = process.env.PIPEDRIVE_API_TOKEN ? ({ send }) => reportRefusedSend(pool, { send }, { raiseTask: refusedSendTask }) : null;
 
-// Shared per-mailbox daily send count (America/Chicago day). This is the single
-// cap both the SDR and TXR050000/permit cold systems draw from — every email send
-// records into sdr_sends, so this counts them together. Bid invite follow-ups sent
-// straight from Gmail (lib/bidInviteEngine.js) count against the same cap.
+// Shared per-mailbox daily send count (America/Chicago day). Sums SDR sends,
+// TXR050000/permit sends (permit_sends), and Gmail bid-invite follow-ups together.
 async function mailboxSentToday(mailboxId) {
   const { rows } = await pool.query(
     `SELECT count(*)::int n FROM sdr_sends
@@ -580,6 +595,19 @@ async function mailboxSentToday(mailboxId) {
         AND (sent_at AT TIME ZONE 'America/Chicago')::date = (now() AT TIME ZONE 'America/Chicago')::date`,
     [mailboxId],
   );
+  let permitCount = 0;
+  try {
+    const pRes = await pool.query(
+      `SELECT count(*)::int n FROM permit_sends
+        WHERE mailbox_id = $1
+          AND (sent_at AT TIME ZONE 'America/Chicago')::date = (now() AT TIME ZONE 'America/Chicago')::date`,
+      [mailboxId],
+    );
+    permitCount = pRes.rows[0]?.n || 0;
+  } catch (e) {
+    if (e?.code !== "42P01") throw e;
+  }
+  rows[0].n += permitCount;
   return rows[0].n + await bidInviteSentToday(pool, mailboxId);
 }
 
@@ -2999,7 +3027,19 @@ app.get("/api/sdr/inbox/oauth/callback", async (req, res) => {
     if (req.query.error) return res.redirect(`${appBase}/#/sdr?tab=inbox&error=${encodeURIComponent(String(req.query.error))}`);
     const { refreshToken, email } = await gmailInbox.exchangeCode(String(req.query.code));
     if (!email) return res.status(400).send("Could not determine the mailbox email");
-    const local = email.split("@")[0];
+    const normalizedEmail = email.toLowerCase();
+    if (claims.mailbox && normalizedEmail !== String(claims.mailbox).toLowerCase()) {
+      return res.redirect(`${appBase}/#/sdr?tab=inbox&error=${encodeURIComponent(`Signed in as ${normalizedEmail} instead of ${claims.mailbox}`)}`);
+    }
+    const mbCheck = await pool.query(`SELECT id, owner_user_id FROM sdr_mailboxes WHERE lower(email) = $1 LIMIT 1`, [normalizedEmail]);
+    if (!mbCheck.rows.length) {
+      return res.redirect(`${appBase}/#/sdr?tab=inbox&error=${encodeURIComponent(`Mailbox ${normalizedEmail} is not registered in SDR Mailboxes`)}`);
+    }
+    const actor = (await pool.query(`SELECT id, role FROM sdr_users WHERE id = $1 AND active = TRUE LIMIT 1`, [claims.sub])).rows[0];
+    if (!actor || (actor.role !== "admin" && String(mbCheck.rows[0].owner_user_id || "") !== String(actor.id))) {
+      return res.redirect(`${appBase}/#/sdr?tab=inbox&error=${encodeURIComponent("Mailbox not yours to connect")}`);
+    }
+    const local = normalizedEmail.split("@")[0];
     const { rows: ow } = await pool.query(`SELECT id FROM sdr_users WHERE split_part(email,'@',1)=$1 LIMIT 1`, [local]);
     await pool.query(
       `INSERT INTO sdr_inbox_accounts (mailbox_email, refresh_token, owner_user_id, connected_by_user_id, connected_at, updated_at)
@@ -3009,10 +3049,10 @@ app.get("/api/sdr/inbox/oauth/callback", async (req, res) => {
          owner_user_id = EXCLUDED.owner_user_id,
          connected_by_user_id = EXCLUDED.connected_by_user_id,
          last_error = NULL, updated_at = NOW()`,
-      [email, refreshToken, ow[0]?.id || null, claims.sub],
+      [normalizedEmail, refreshToken, ow[0]?.id || null, claims.sub],
     );
-    _gmailTokenCache.delete(email);
-    res.redirect(`${appBase}/#/sdr?tab=inbox&connected=${encodeURIComponent(email)}`);
+    _gmailTokenCache.delete(normalizedEmail);
+    res.redirect(`${appBase}/#/sdr?tab=inbox&connected=${encodeURIComponent(normalizedEmail)}`);
   } catch (e) {
     console.error("inbox oauth callback error:", e.message);
     res.redirect(`${appBase}/#/sdr?tab=inbox&error=${encodeURIComponent(e.message)}`);
@@ -3791,11 +3831,25 @@ app.get("/api/sdr/track/open/:token", (req, res) => {
   }).catch(() => {});
 });
 
-app.get("/api/sdr/track/click/:token", (req, res) => {
+app.get("/api/sdr/track/click/:token", async (req, res) => {
   const dest = req.query.u;
   if (!dest || !/^https?:\/\//i.test(String(dest))) return res.status(400).send("Invalid redirect target");
+  const token = String(req.params.token || "").trim();
+  if (!/^[0-9a-f-]{36}$/i.test(token)) return res.status(404).send("Not found");
+  if (process.env.DATABASE_URL) {
+    try {
+      const found = await pool.query(
+        `SELECT 1 FROM sdr_sends WHERE draft_id = $1::uuid OR id = $1::uuid
+         UNION ALL SELECT 1 FROM sdr_drafts WHERE id = $1::uuid LIMIT 1`,
+        [token],
+      );
+      if (!found.rows.length) return res.status(404).send("Not found");
+    } catch {
+      return res.status(404).send("Not found");
+    }
+  }
   res.redirect(302, String(dest));
-  logTrackEvent(String(req.params.token), "click", String(dest), {
+  logTrackEvent(token, "click", String(dest), {
     ua: req.get("user-agent") || null,
     ip: (req.headers["x-forwarded-for"] || req.ip || "").toString().split(",")[0].trim() || null,
   }).catch(() => {});
@@ -3833,6 +3887,10 @@ async function engagementBackfillDone() {
 }
 
 app.post("/api/sdr/events/ingest", express.json({ limit: "1mb" }), async (req, res) => {
+  const hasCallbackSecret = callbackSecretValid(String(req.query.callback_secret || ""), N8N_CALLBACK_SECRET);
+  if (!hasCallbackSecret && req.sdrUser?.role !== "admin") {
+    return res.status(403).json({ error: "Admin or callback secret required" });
+  }
   if (!process.env.DATABASE_URL) return res.status(503).json({ error: "Database not configured" });
   const ev = req.body || {};
   const eventType = ev.type || ev.event_type || ev.event;
@@ -4804,6 +4862,7 @@ app.post("/api/sdr/drafts/:id/approve-and-send", async (req, res) => {
             code: "draft_too_old",
             ageDays: stale.ageDays,
             maxAgeDays: stale.maxAgeDays,
+            draft: serializeDraft(draft),
             message:
               `This draft was written ${stale.ageDays} days ago (limit ${stale.maxAgeDays}). ` +
               `The lead may have moved on since. Regenerate it, or ask an admin to override.`,
@@ -4835,6 +4894,7 @@ app.post("/api/sdr/drafts/:id/approve-and-send", async (req, res) => {
           return res.status(409).json({
             code: "existing_customer",
             matchedOn: cust.matchedOn,
+            draft: serializeDraft(draft),
             message: `Not sending: ${cust.reason}. Cold outreach to an existing customer is suppressed. Admin override required.`,
           });
         }
@@ -4921,7 +4981,7 @@ app.post("/api/sdr/drafts/:id/approve-and-send", async (req, res) => {
       const cooldown = await contactCooldownDays();
       const blockRecent = daysAgo !== null && daysAgo <= cooldown;
       if (blockRecent) {
-        if (req.body?.override === true) {
+        if (req.body?.override === true && !req.sdrUser?.machine) {
           if (req.sdrUser?.role !== "admin") {
             return res.status(403).json({ error: "Admin override required to send to an already-contacted lead" });
           }
@@ -4933,6 +4993,7 @@ app.post("/api/sdr/drafts/:id/approve-and-send", async (req, res) => {
             lastOutgoing: lastOut,
             daysAgo,
             personName,
+            draft: serializeDraft(draft),
             message: `${personName || "This lead"} was already contacted ${daysAgo}d ago (${signal}). Admin override required to send.`,
           });
         }
@@ -4947,7 +5008,8 @@ app.post("/api/sdr/drafts/:id/approve-and-send", async (req, res) => {
     // (catch-all / unknown) verdict, soft ones within the soft brakes below. Unconfirmed addresses
     // bounced at 8.3% against 3.4% for valid ones and got SWPPP - PB and LBA auto-paused by Apollo
     // (2026-09-16, 2026-10-10); an address with no verdict at all still waits for a rep.
-    if (emailVerify.verifyEnabled() && (req.body?.skip_verify !== true || req.sdrUser?.machine)) {
+    const adminSkipVerify = req.body?.skip_verify === true && req.sdrUser?.role === "admin" && !req.sdrUser?.machine;
+    if (emailVerify.verifyEnabled() && !adminSkipVerify) {
       const adminForcing = req.body?.override === true && req.sdrUser?.role === "admin" && !req.sdrUser?.machine;
       const targetEmail = draft.contact_email_snapshot;
 
@@ -5110,8 +5172,8 @@ app.post("/api/sdr/drafts/:id/approve-and-send", async (req, res) => {
         const safetyContext=await assertSendSafety(client,draft,{companyId:process.env.SDR_CRM_COMPANY_ID,actionKey:`draft:${draft.id}:${draft.revision}`,phase:'locked_preflight'});
         const contactDays=await readContactSendDaysAgo(client,{apolloContactId:String(apolloContactId),recipientEmail:draft.contact_email_snapshot});
         if(contactDays!==null&&contactDays<=await contactCooldownDays())throw draftConflict('contact_cooldown');
-        if (verifiedSoft) await claimSoftEnrollment(client,current);
         const reservation=await reserveEnrollment({pool:client,apollo:apolloClient,context:{...safetyContext,apolloContactId},draftRevision:current.revision,actionId:crypto.randomUUID(),enrollmentMode:'sdr_draft_v1'});
+        if (verifiedSoft) await claimSoftEnrollment(client,current);
 
         // Carry the approved subject/body into Apollo contact custom fields.
         // The sequences' step-1 templates merge {{contact.swppp_draft_subject/body}},
@@ -5470,13 +5532,22 @@ app.put("/api/projects/:id", async (req, res) => {
     const { project: updatedData, trigger } = await updateProject(pool, id, req.body, { expectedValues: req.body.__expectedValues });
     // Dispatch only after the atomic status transition commits.
     if (trigger) {
+      const trelloMatch = typeof updatedData.trelloLink === "string"
+        ? updatedData.trelloLink.match(/trello\.com\/c\/([A-Za-z0-9]+)/i)
+        : null;
+      const webhookPayload = !updatedData.existingCardId && trelloMatch
+        ? { ...updatedData, existingCardId: trelloMatch[1] }
+        : updatedData;
       fetch(N8N_WEBHOOK_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(updatedData),
+        body: JSON.stringify(webhookPayload),
       })
-        .then((response) => console.log(`n8n webhook response: ${response.status}`))
-        .catch((err) => console.error("Failed to trigger n8n webhook:", err));
+        .then((response) => {
+          if (!response.ok) console.error(`n8n webhook non-OK response for project ${id}: ${response.status}`);
+          else console.log(`n8n webhook response: ${response.status}`);
+        })
+        .catch((err) => console.error(`Failed to trigger n8n webhook for project ${id}:`, err));
     }
     res.json(projectGenerationView(updatedData));
   } catch (err) {
@@ -7220,7 +7291,30 @@ app.post("/api/projects/:id/analyze-plans", upload.single("file"), async (req, r
       console.log(`Downloading civil plans from link: ${projectName || id}`);
 
       let downloadUrl = civilDrawingsLink;
-      if (downloadUrl.includes("dropbox.com")) {
+      let parsedUrl;
+      try {
+        parsedUrl = new URL(downloadUrl);
+      } catch {
+        return res.status(400).json({ error: "Invalid civilDrawingsLink URL." });
+      }
+      const host = parsedUrl.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+      const isPrivateHost =
+        !["http:", "https:"].includes(parsedUrl.protocol) ||
+        host === "localhost" ||
+        host === "::1" ||
+        host === "0.0.0.0" ||
+        host.endsWith(".local") ||
+        host.endsWith(".internal") ||
+        /^127\./.test(host) ||
+        /^10\./.test(host) ||
+        /^192\.168\./.test(host) ||
+        /^169\.254\./.test(host) ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+        /^fc|^fd|^fe80:/i.test(host);
+      if (isPrivateHost) {
+        return res.status(400).json({ error: "civilDrawingsLink must be a public http(s) URL." });
+      }
+      if (host === "dropbox.com" || host.endsWith(".dropbox.com")) {
         downloadUrl = downloadUrl.replace(/([?&])dl=0/, "$1dl=1");
         if (!downloadUrl.includes("dl=")) downloadUrl += (downloadUrl.includes("?") ? "&" : "?") + "dl=1";
       }
@@ -7233,7 +7327,7 @@ app.post("/api/projects/:id/analyze-plans", upload.single("file"), async (req, r
         return res.status(400).json({ error: "Link returned an HTML page, not a PDF. Use a direct file link or upload directly." });
       }
       const MAX_DOWNLOAD = 300 * 1024 * 1024;
-      linkPath = path.join(os.tmpdir(), `swppp-link-${Date.now()}.pdf`);
+      linkPath = path.join(os.tmpdir(), `swppp-link-${crypto.randomUUID()}.pdf`);
       tempFiles.push(linkPath);
       const out = fs.createWriteStream(linkPath);
       let totalSize = 0;
@@ -7284,7 +7378,7 @@ app.post("/api/projects/:id/analyze-plans", upload.single("file"), async (req, r
     } else if (pdfBuffer.length <= FILE_API_LIMIT) {
       // MEDIUM PATH: Gemini File API (15–50 MB) — all pages
       console.log(`PDF is ${(pdfBuffer.length / 1024 / 1024).toFixed(1)} MB (${pdfPages ?? "?"} pages) — using Gemini File API...`);
-      const tempPath = path.join(os.tmpdir(), `swppp-gemini-${Date.now()}.pdf`);
+      const tempPath = path.join(os.tmpdir(), `swppp-gemini-${crypto.randomUUID()}.pdf`);
       fs.writeFileSync(tempPath, pdfBuffer);
       tempFiles.push(tempPath);
       pdfBuffer = null;
@@ -7294,9 +7388,9 @@ app.post("/api/projects/:id/analyze-plans", upload.single("file"), async (req, r
       console.log(`PDF is ${(pdfBuffer.length / 1024 / 1024).toFixed(1)} MB (${pdfPages ?? "?"} pages) — exceeds ${(FILE_API_LIMIT / 1024 / 1024).toFixed(0)} MB File API limit`);
 
       // Write buffer to disk for Ghostscript (works on files of any size, no memory spike)
-      const gsInputPath = req.file?.path || path.join(os.tmpdir(), `swppp-gs-in-${Date.now()}.pdf`);
+      const gsInputPath = req.file?.path || path.join(os.tmpdir(), `swppp-gs-in-${crypto.randomUUID()}.pdf`);
       if (!req.file) { fs.writeFileSync(gsInputPath, pdfBuffer); tempFiles.push(gsInputPath); }
-      const gsOutputPath = path.join(os.tmpdir(), `swppp-gs-out-${Date.now()}.pdf`);
+      const gsOutputPath = path.join(os.tmpdir(), `swppp-gs-out-${crypto.randomUUID()}.pdf`);
       tempFiles.push(gsOutputPath);
 
       // Step 1: Try Ghostscript compression (200 DPI, JPEG, preserves drawing detail)
@@ -7322,7 +7416,7 @@ app.post("/api/projects/:id/analyze-plans", upload.single("file"), async (req, r
       // Step 2: If compressed to ≤ 50 MB, send directly via File API (all pages, single file)
       if (pdfBuffer.length <= FILE_API_LIMIT) {
         console.log(`Compressed to ${(pdfBuffer.length / 1024 / 1024).toFixed(1)} MB — using File API (all pages)...`);
-        const tempPath = path.join(os.tmpdir(), `swppp-gemini-${Date.now()}.pdf`);
+        const tempPath = path.join(os.tmpdir(), `swppp-gemini-${crypto.randomUUID()}.pdf`);
         fs.writeFileSync(tempPath, pdfBuffer);
         tempFiles.push(tempPath);
         pdfBuffer = null;
@@ -7338,7 +7432,7 @@ app.post("/api/projects/:id/analyze-plans", upload.single("file"), async (req, r
         const fileManager = new GoogleAIFileManager(GEMINI_API_KEY);
         const uploadedChunks = [];
         for (const chunk of chunks) {
-          const chunkPath = path.join(os.tmpdir(), `swppp-chunk-${Date.now()}-${chunk.startPage}.pdf`);
+          const chunkPath = path.join(os.tmpdir(), `swppp-chunk-${crypto.randomUUID()}-${chunk.startPage}.pdf`);
           fs.writeFileSync(chunkPath, chunk.buffer);
           tempFiles.push(chunkPath);
           console.log(`Uploading chunk pages ${chunk.startPage}-${chunk.endPage} (${(chunk.buffer.length / 1024 / 1024).toFixed(1)} MB)...`);

@@ -417,6 +417,67 @@ export const STATE_TEMPLATES: StateTemplate[] = [
       "Construction Site Notice": "#",
     },
   },
+  {
+    id: "6b0f5b6d078e339efb4c3ccd",
+    name: "Mississippi Small",
+    documents: ["SWPPP", "Job Cover Letter", "Construction Site Notice", "Small Construction NOI"],
+    templateLinks: {
+      SWPPP: "#",
+      "Job Cover Letter": "#",
+      "Construction Site Notice": "#",
+      "Small Construction NOI": "#",
+    },
+  },
+  {
+    id: "6a3c3a983f8c4b437179d5bc",
+    name: "Wisconsin",
+    documents: ["Job Order", "Construction Site Notice", "Job Cover Letter"],
+    templateLinks: {
+      "Job Order": "#",
+      "Construction Site Notice": "#",
+      "Job Cover Letter": "#",
+    },
+  },
+  {
+    id: "6a3c233494daf8cc34337d94",
+    name: "Montana",
+    documents: ["Job Order", "Construction Site Notice", "Job Cover Letter"],
+    templateLinks: {
+      "Job Order": "#",
+      "Construction Site Notice": "#",
+      "Job Cover Letter": "#",
+    },
+  },
+  {
+    id: "6a3be01b442aefd00d3b0b9e",
+    name: "Kansas",
+    documents: ["Job Order", "Construction Site Notice", "Job Cover Letter"],
+    templateLinks: {
+      "Job Order": "#",
+      "Construction Site Notice": "#",
+      "Job Cover Letter": "#",
+    },
+  },
+  {
+    id: "6a3c2190585ef885e7457503",
+    name: "Minnesota",
+    documents: ["Job Order", "Construction Site Notice", "Job Cover Letter"],
+    templateLinks: {
+      "Job Order": "#",
+      "Construction Site Notice": "#",
+      "Job Cover Letter": "#",
+    },
+  },
+  {
+    id: "6a3c36de05fa34a31f44ca5b",
+    name: "West Virginia",
+    documents: ["Job Order", "Construction Site Notice", "Job Cover Letter"],
+    templateLinks: {
+      "Job Order": "#",
+      "Construction Site Notice": "#",
+      "Job Cover Letter": "#",
+    },
+  },
 ];
 
 export const DEFAULT_DOCUMENTS = [

@@ -91,8 +91,8 @@ export default function ProjectList({
     const q = searchQuery.toLowerCase();
     const matchesSearch =
       !q ||
-      p.projectName.toLowerCase().includes(q) ||
-      p.email.toLowerCase().includes(q) ||
+      (p.projectName || "").toLowerCase().includes(q) ||
+      (p.email || "").toLowerCase().includes(q) ||
       (p.companyName || "").toLowerCase().includes(q) ||
       (p.projectAddress || "").toLowerCase().includes(q);
     const matchesStatus = statusFilter === "all" || documentGroup(p.status) === statusFilter;
@@ -275,7 +275,7 @@ export default function ProjectList({
                         <CheckCircle className="h-3.5 w-3.5" />
                       </div>
                       <div className="h-11 w-11 sm:h-14 sm:w-14 rounded-2xl bg-slate-50 flex items-center justify-center text-slate-600 font-black text-lg border border-slate-100 group-hover:bg-brand-600 group-hover:text-white group-hover:border-brand-600 transition-all duration-300 shadow-inner">
-                        {project.projectName.substring(0, 2).toUpperCase()}
+                        {(project.projectName || "??").substring(0, 2).toUpperCase()}
                       </div>
                     </div>
                     <div className="min-w-0">
@@ -283,7 +283,7 @@ export default function ProjectList({
                         <h4 className="min-w-0 break-words text-lg font-bold text-slate-900 group-hover:text-brand-600 transition-colors leading-snug">
                           {project.projectName}
                         </h4>
-                        {project["24hrTurnaround"] === "yes" && (
+                        {isOrderOptionSelected(project["24hrTurnaround"]) && (
                           <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 text-[10px] font-bold text-red-700 border border-red-100 uppercase tracking-wider">
                             <Zap className="h-3 w-3" />
                             24hr Turnaround

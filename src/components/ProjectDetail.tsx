@@ -164,6 +164,7 @@ export default function ProjectDetail({
   const isApproved =
     project.status === "Approved for Generation" ||
     project.status === "Generated" ||
+    project.status === "Ready" ||
     project.status === "Complete";
   const isGenerated = project.status === "Generated";
   const isGenerationProblem = project.status === "Generation Incomplete" || project.status === "Generation Failed";
@@ -668,7 +669,7 @@ export default function ProjectDetail({
               )}
               <div className="flex items-center gap-2">
                 <div className="flex items-center gap-2">
-                  {project["24hrTurnaround"] === "yes" && (
+                  {isOrderOptionSelected(project["24hrTurnaround"]) && (
                     <span
                       className="p-1 rounded-full bg-red-50 text-red-600 border border-red-100 shadow-sm"
                       title="24hr Turnaround Required"
@@ -1813,7 +1814,7 @@ export default function ProjectDetail({
                       </>
                     ) : (
                       <>
-                        <CheckCircle className="h-4 w-4 mr-2" /> {isGenerated ? "Generated" : "Approved"}
+                        <CheckCircle className="h-4 w-4 mr-2" /> {isGenerated ? "Generated" : project.status === "Ready" ? "Ready" : "Approved"}
                       </>
                     )}
                   </div>}

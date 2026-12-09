@@ -2288,8 +2288,8 @@ function QueueView({
 
   async function onApprove(draft: SdrDraft) {
     const id=draft.id;
-    const send = async (override: boolean) => {
-      const result = await sdrApi.approveAndSendDraft(id, draft, override);
+    const send = async (override: boolean, targetDraft: SdrDraft = draft) => {
+      const result = await sdrApi.approveAndSendDraft(id, targetDraft, override);
       const warning = (result as { warning?: string }).warning;
       pushToast(warning ? "error" : "success", warning || "Draft approved — contact enrolled in Apollo.");
       await load();
@@ -2299,7 +2299,7 @@ function QueueView({
     try {
       await send(false);
     } catch (e) {
-      const err = e as Error & { status?: number; data?: { code?: string; daysAgo?: number; personName?: string; mailbox?: string; sentToday?: number; cap?: number; rampDay?: number } };
+      const err = e as Error & { status?: number; data?: { code?: string; daysAgo?: number; personName?: string; mailbox?: string; sentToday?: number; cap?: number; rampDay?: number; draft?: SdrDraft } };
       // Warmup ramp: this mailbox hit its daily send cap.
       if (err.status === 429 && err.data?.code === "daily_cap_reached") {
         pushToast("error", `Daily cap reached for ${err.data.mailbox} — ${err.data.sentToday}/${err.data.cap} sent (warmup day ${err.data.rampDay}). Cap rises as the inbox warms; try again tomorrow.`);
@@ -2318,7 +2318,7 @@ function QueueView({
           window.confirm(`⚠️ ${who} was already emailed ${days} days ago via Pipedrive.\n\nSend anyway? This will email them again.`)
         ) {
           try {
-            await send(true);
+            await send(true, err.data?.draft || draft);
           } catch (e2) {
             pushToast("error", `Override send failed: ${(e2 as Error).message}`);
             await load();
