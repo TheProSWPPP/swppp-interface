@@ -28,15 +28,26 @@ export type PermitEnrichment = {
 
 export type EnrichedResponse = { rows: PermitEnrichment[]; total: number; page: number; pageSize: number };
 
+import { getToken } from "./sdrApi";
+
+function permitHeaders(init?: RequestInit): HeadersInit {
+  const token = getToken();
+  return {
+    "Content-Type": "application/json",
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(init?.headers || {}),
+  };
+}
+
 async function j<T>(url: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
+  const r = await fetch(url, { ...init, headers: permitHeaders(init) });
   if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
   return r.json() as Promise<T>;
 }
 
 /** Like j<T> but on non-OK responses, tries to parse JSON and throws Error with the `error` field if present. */
 async function jMsg<T>(url: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(url, { headers: { "Content-Type": "application/json" }, ...init });
+  const r = await fetch(url, { ...init, headers: permitHeaders(init) });
   if (!r.ok) {
     let msg = `${r.status} ${r.statusText}`;
     try { const body = await r.json(); if (body?.error) msg = body.error; } catch { /* ignore */ }

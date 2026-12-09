@@ -2,7 +2,7 @@ import type {Project} from './data';
 import {lookupSourceFields,validateLookupMetadata,type LookupProvenance} from './projectRetrigger';
 export type ProjectPatch = Partial<Project> & {id:string};
 export type ProjectSaver = (patch:ProjectPatch,expected?:Record<string,unknown>) => Promise<Project | void> | Project | void;
-const serverFields = new Set(['id','generation','generationState','generationRunId','generationContextDigest','runId','contextDigest','environmentLookupStatus','environmentLookupNotes','generationNote']);
+const serverFields = new Set(['id','generation','generationState','generationRunId','generationContextDigest','runId','contextDigest','environmentLookupStatus','environmentLookupNotes','generationNote','planAnalysisSummary','planAnalysisDate','planAnalysisRaw']);
 const equal = (a:unknown,b:unknown) => JSON.stringify(a??null)===JSON.stringify(b??null);
 export function changedProjectFields(base:Project,current:Project,provenance?:LookupProvenance){
  const patch:ProjectPatch={id:base.id},expected:Record<string,unknown>={};
