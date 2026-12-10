@@ -7822,15 +7822,24 @@ if (crmObserverEnabled && process.env.PIPEDRIVE_API_TOKEN && crmCompanyId && pro
 const salesHistoryRuntime=createSalesHistoryRuntime({pool,apiToken:process.env.PIPEDRIVE_API_TOKEN});
 salesHistoryRuntime.start({enabled:process.env.SDR_SALES_HISTORY_ENABLED==='true'});
 // Order facts for the Sales page (lib/orderSales.js): Trello read only, every 6 hours, when the
-// orders source is selected or being validated. Needs TRELLO_API_KEY/TOKEN/ORDERS_BOARD_ID.
+// orders source is selected or being validated. Works with direct Trello keys or n8n bridge.
 if((process.env.SDR_SALES_SOURCE==='orders'||process.env.SDR_ORDER_FACTS_ENABLED==='true')&&trelloConfigured()&&process.env.DATABASE_URL){
   let ordersRunning=false;
-  const runOrderFacts=()=>{if(ordersRunning)return;ordersRunning=true;
-    refreshOrderFacts(pool).then(r=>console.log('[order-facts]',JSON.stringify({orders:r?.orders,valued:r?.valued,matched:r?.matched,cards_complete:r?.cards_complete,skipped:r?.skipped})))
-      .catch(()=>console.error('[order-facts] refresh failed; previous order facts remain'))
+  const runOrderFacts=()=>{if(ordersRunning)return Promise.resolve({skipped:'already_running'});ordersRunning=true;
+    return refreshOrderFacts(pool).then(r=>{console.log('[order-facts]',JSON.stringify({orders:r?.orders,valued:r?.valued,matched:r?.matched,cards_complete:r?.cards_complete,skipped:r?.skipped}));return r;})
+      .catch((err)=>{console.error('[order-facts] refresh failed; previous order facts remain',err?.message);throw err;})
       .finally(()=>{ordersRunning=false;});};
-  setTimeout(runOrderFacts,150_000);
-  setInterval(runOrderFacts,6*60*60*1000);
+  app.post('/api/sdr/orders/refresh', async (req, res) => {
+    if (req.sdrUser?.role !== 'admin') return res.status(403).json({ error: 'Admin only' });
+    try {
+      const counts = await runOrderFacts();
+      res.json({ ok: true, counts });
+    } catch (err) {
+      res.status(502).json({ error: err?.message || 'orders_refresh_failed' });
+    }
+  });
+  setTimeout(()=>{runOrderFacts().catch(()=>{});},30_000);
+  setInterval(()=>{runOrderFacts().catch(()=>{});},6*60*60*1000);
 }
 // END OBSERVATION ADDITION
 // BEGIN OBSERVATION ADDITION
