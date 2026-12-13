@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {changedProjectFields,reconcileProjectSave} from './projectPersistence';
+import {changedProjectFields,reconcileProjectSave,mergeConflictResolution} from './projectPersistence';
 import type {Project} from './data';
 const base={id:'1',projectName:'Fixture',phone:'old',generation:{runId:'server'}} as unknown as Project;
 describe('staff project persistence',()=>{
@@ -37,4 +37,14 @@ it('explicit retrigger provenance saves even with unchanged business fields and 
  expect(request).toMatchObject({patch:{id:'1',status:'Pending Review',environmentLookupStatus:{overall:'failed'},environmentLookupNotes:{overall:'Lookup failed; review needed.'}},expected:{status:'Pending Review',environmentLookupStatus:{overall:'complete'},environmentLookupNotes:{ms4:'Existing history'}}});
  expect(request.patch).not.toHaveProperty('phone');
  expect(Object.keys(request.patch).filter(key=>key!=='id').sort()).toEqual(Object.keys(request.expected).sort());
+});
+
+it('preserves unrelated local edits when resolving a field conflict against latest server values',()=>{
+ const saved={...base,phone:'old',waterway:'Old river',status:'Pending Review'} as unknown as Project;
+ const current={...saved,phone:'my phone edit',waterway:'My river edit'} as unknown as Project;
+ const server={...saved,phone:'server phone edit',status:'Generated'} as unknown as Project;
+ const {form,baseline}=mergeConflictResolution(current,saved,server,['phone']);
+ expect(form).toMatchObject({phone:'server phone edit',waterway:'My river edit',status:'Generated'});
+ expect(baseline).toMatchObject({phone:'server phone edit',waterway:'Old river',status:'Generated'});
+ expect(changedProjectFields(baseline,form)).toEqual({patch:{id:'1',waterway:'My river edit'},expected:{waterway:'Old river'}});
 });

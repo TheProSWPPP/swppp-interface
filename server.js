@@ -1,7 +1,7 @@
 import {ensureContactLookups,registerImportContactLookup,lookupMessages} from './lib/importContactLookup.js';
 import {ensureImportReceipts,claimImportRow,completeImportRow,finalizeImportJob} from './lib/leadImportReceipts.js';
 import {fetchPublishedWordpressPosts} from './lib/wpPublishedInventory.js';
-import {stripGenerationMetadata,projectGenerationView,updateProject,mergeProjectPatch,mergePlanAnalysis,registerGenerationResultRoute,callbackSecretValid} from './lib/projectGenerationResults.js';
+import {stripGenerationMetadata,projectGenerationView,updateProject,mergeProjectPatch,mergePlanAnalysis,recordGenerationDispatchFailure,registerGenerationResultRoute,callbackSecretValid} from './lib/projectGenerationResults.js';
 import {createApprovalObservationRecorder} from './lib/sdrApprovalObservations.js';
 import {registerApprovalObservationHealth} from './lib/sdrApprovalObservationHealth.js';
 import {registerSdrPreparationEvidenceRoutes} from './lib/sdrPreparationEvidenceRoutes.js';
@@ -128,6 +128,7 @@ import {createLinkedinInboundHandler} from "./lib/sdrLinkedinInbound.js";
 import {chargeLinkedinRead} from "./lib/sdrLinkedinReadBudget.js";
 import { runAutoOutreach, pruneStaleQueuedDrafts, expireStaleQueuedDrafts, adoptPendingAutomaticDrafts } from "./lib/autoOutreach.js";
 import { injectTracking, TRANSPARENT_GIF, trackEventId } from "./lib/sdrTracking.js";
+import { pruneOldSdrLogs } from "./lib/sdrLogRetention.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1783,6 +1784,21 @@ if (process.env.DATABASE_URL) {
     } catch (e) { console.error("[permit-auto] failed:", e.message); }
   };
   setInterval(tickPermitAuto, 2 * 60 * 60 * 1000); // every 2h; the 20%/mailbox/day budget caps volume
+}
+
+// Daily batched pruning for append-only SDR telemetry logs (>45 days).
+// Preserves all webhook CRM revisions, active snapshots, and foreign-keyed receipts.
+if (process.env.DATABASE_URL) {
+  const runLogRetention = async () => {
+    try {
+      const r = await pruneOldSdrLogs(pool, { retentionDays: 45, batchSize: 20000, maxBatches: 10 });
+      if (r.totalDeleted > 0) console.log(`[log-retention] pruned ${r.totalDeleted} old rows:`, JSON.stringify(r.deleted));
+    } catch (e) {
+      console.error("[log-retention] failed:", e.message);
+    }
+  };
+  setTimeout(runLogRetention, 45 * 60 * 1000);
+  setInterval(runLogRetention, 24 * 60 * 60 * 1000);
 }
 
 // Fallback in-memory store if no DB is connected (for local dev)
@@ -5594,12 +5610,26 @@ app.put("/api/projects/:id", async (req, res) => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(webhookPayload),
+        signal: AbortSignal.timeout(20000),
       })
-        .then((response) => {
-          if (!response.ok) console.error(`n8n webhook non-OK response for project ${id}: ${response.status}`);
-          else console.log(`n8n webhook response: ${response.status}`);
+        .then(async (response) => {
+          if (!response.ok) {
+            console.error(`n8n webhook non-OK response for project ${id}: ${response.status}`);
+            await recordGenerationDispatchFailure(pool, id, {
+              runId: updatedData.generation?.runId,
+              reason: `HTTP ${response.status}`,
+            }).catch((e) => console.error(`Failed to record dispatch failure for project ${id}:`, e));
+          } else {
+            console.log(`n8n webhook response: ${response.status}`);
+          }
         })
-        .catch((err) => console.error(`Failed to trigger n8n webhook for project ${id}:`, err));
+        .catch(async (err) => {
+          console.error(`Failed to trigger n8n webhook for project ${id}:`, err);
+          await recordGenerationDispatchFailure(pool, id, {
+            runId: updatedData.generation?.runId,
+            reason: err?.message || "network error",
+          }).catch((e) => console.error(`Failed to record dispatch failure for project ${id}:`, e));
+        });
     }
     res.json(projectGenerationView(updatedData));
   } catch (err) {

@@ -4,7 +4,7 @@ import OrderFieldControl, { OrderMapLink } from "./OrderFieldControl";
 import { focusOrderSection } from "../orderSectionFocus";
 import { OrderHeaderAlerts } from "./OrderHeaderAlerts";
 import { orderFiles, documentReviewNote } from "../orderFiles";
-import {changedProjectFields,reconcileProjectSave,preserveDirtyBaseline,type ProjectSaver} from '../projectPersistence';
+import {changedProjectFields,reconcileProjectSave,preserveDirtyBaseline,mergeConflictResolution,type ProjectSaver} from '../projectPersistence';
 import { useState, useEffect, useRef } from "react";
 import type { Project } from "../data";
 import { isOrderOptionSelected } from "../orderOptions";
@@ -128,7 +128,9 @@ export default function ProjectDetail({
   const saveCompletion = useRef<Promise<void> | null>(null);
   const [saveError, setSaveError] = useState("");
   const [conflictProject, setConflictProject] = useState<Project | null>(null);
+  const [conflictFields, setConflictFields] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
   currentForm.current = formData;
 
   const onUpdate = async (submitted: Project, provenance?: LookupProvenance) => {
@@ -154,6 +156,7 @@ export default function ProjectDetail({
       currentForm.current = reconcileProjectSave(currentForm.current, submitted, authoritative, beforeSubmit);
       setFormData((current) => reconcileProjectSave(current, submitted, authoritative, beforeSubmit));
       setConflictProject(null);
+      setConflictFields([]);
       setSaveError("");
       if (newVersion) setSavedEnvironmental(Object.fromEntries(savedFields.map(field => [field, authoritative[field as keyof Project]])));
       setSavedToast(true);
@@ -163,12 +166,39 @@ export default function ProjectDetail({
       const failure = error as Error & {conflicts?: string[]; project?: Project};
       setSaveError(failure.conflicts?.length ? `Changed by someone else: ${failure.conflicts.join(", ")}. Your edits are kept.` : failure.message.startsWith("State check failed:") ? failure.message : "Save failed. Your edits are kept.");
       setConflictProject(failure.project || null);
+      setConflictFields(Array.isArray(failure.conflicts) ? failure.conflicts : []);
       return false;
     } finally {
       saving.current = false;
       saveCompletion.current = null;
       releaseSave();
       setIsSaving(false);
+    }
+  };
+
+  const flushPendingSave = async (): Promise<boolean> => {
+    if (saveCompletion.current) {
+      await saveCompletion.current;
+    }
+    if (isApproved) return true;
+    const { patch } = changedProjectFields(baseline.current, currentForm.current);
+    if (Object.keys(patch).length <= 1) return true;
+    return await currentSave.current(currentForm.current);
+  };
+
+  const handleBack = async () => {
+    if (isLeaving) return;
+    const hasPending = !isApproved && (saving.current || Object.keys(changedProjectFields(baseline.current, currentForm.current).patch).length > 1);
+    if (!hasPending) {
+      onBack();
+      return;
+    }
+    setIsLeaving(true);
+    try {
+      const ok = await flushPendingSave();
+      if (ok && mounted.current) onBack();
+    } finally {
+      if (mounted.current) setIsLeaving(false);
     }
   };
 
@@ -240,6 +270,20 @@ export default function ProjectDetail({
     const timer = setTimeout(() => { void currentSave.current(currentForm.current); }, 1000);
     return () => clearTimeout(timer);
   }, [formData, isApproved, isSaving, saveError]);
+
+  // Warn before closing or reloading the browser tab while edits are unsaved
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (isApproved) return;
+      const dirty = saving.current || Object.keys(changedProjectFields(baseline.current, currentForm.current).patch).length > 1;
+      if (dirty) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isApproved]);
 
   // Automatic County and City Extraction (guarded against stale responses & user edits)
   useEffect(() => {
@@ -341,15 +385,17 @@ export default function ProjectDetail({
   ];
 
   const handleApprove = async () => {
+    if (saveCompletion.current) await saveCompletion.current;
+    const live = currentForm.current;
     const missingFields: string[] = [];
-    if (!formData.landDisturbanceArea) missingFields.push("Disturbed Area");
-    if (!formData.projectAddress) missingFields.push("Project Address");
-    if (!formData.projectDescription) missingFields.push("Project Description");
+    if (!live.landDisturbanceArea) missingFields.push("Disturbed Area");
+    if (!live.projectAddress) missingFields.push("Project Address");
+    if (!live.projectDescription) missingFields.push("Project Description");
     const warning = missingFields.length
       ? `\n\nNote: The following fields are empty:\n• ${missingFields.join("\n• ")}\n\nProceed anyway?`
       : "";
-    if (newVersion && (saving.current || isGenerating || isRetriggering || isAnalyzing || (!currentForm.current.plansUploaded && !currentForm.current.isIndustrial))) return;
-    if (!confirm(newVersion ? orderActionConfirmation(currentForm.current, 'approve') : `Approve "${formData.projectName}" for document generation?${warning}`)) return;
+    if (newVersion && (saving.current || isGenerating || isRetriggering || isAnalyzing || (!live.plansUploaded && !live.isIndustrial))) return;
+    if (!confirm(newVersion ? orderActionConfirmation(live, 'approve') : `Approve "${live.projectName}" for document generation?${warning}`)) return;
     setIsGenerating(true);
     try {
       await onUpdate({
@@ -383,6 +429,7 @@ export default function ProjectDetail({
   };
 
   const handleGenerateAgain = async () => {
+    if (saveCompletion.current) await saveCompletion.current;
     if (newVersion && (saving.current || isGenerating || isRetriggering || isAnalyzing || currentForm.current.status !== 'Generated')) return;
     if (!confirm(newVersion ? orderActionConfirmation(currentForm.current, 'regenerate') : "Start a new document generation run? Existing files remain available; review the new output receipts before using them.")) return;
     setIsGenerating(true);
@@ -657,12 +704,23 @@ export default function ProjectDetail({
     <>
     {saveError && <div role="alert" className="sticky top-2 z-30 mx-6 mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 shadow-md">
       {saveError}
+      {conflictProject && conflictFields.length > 0 && <button className="ml-3 underline font-semibold" onClick={() => {
+        const resolved = mergeConflictResolution(currentForm.current, baseline.current, conflictProject, conflictFields);
+        baseline.current = resolved.baseline;
+        currentForm.current = resolved.form;
+        setFormData(resolved.form);
+        setConflictProject(null);
+        setConflictFields([]);
+        setSaveError("");
+      }}>Keep my other edits &amp; use latest</button>}
       {conflictProject && <button className="ml-3 underline font-medium" onClick={() => {
         baseline.current = conflictProject;
+        currentForm.current = conflictProject;
         setFormData(conflictProject);
         setConflictProject(null);
+        setConflictFields([]);
         setSaveError("");
-      }}>Use latest values</button>}
+      }}>{conflictFields.length > 0 ? "Discard all my edits" : "Use latest values"}</button>}
     </div>}
     {/* Auto-save toast */}
     {savedToast && (
@@ -677,8 +735,9 @@ export default function ProjectDetail({
         <div className="flex min-w-0 items-center gap-2 sm:gap-4">
           <button
             aria-label="Back to orders"
-            onClick={onBack}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+            onClick={() => void handleBack()}
+            disabled={isLeaving}
+            className="p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 disabled:opacity-50 transition-colors"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
