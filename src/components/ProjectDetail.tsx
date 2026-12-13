@@ -1,6 +1,8 @@
 import "./order-detail-navigation.css";
 import "./order-detail-sections.css";
 import OrderFieldControl, { OrderMapLink } from "./OrderFieldControl";
+import OrderDocumentModal from "./OrderDocumentModal";
+import { listProjectDocuments, type ProjectDropboxFile } from "../lib/projectDocumentsApi";
 import { focusOrderSection } from "../orderSectionFocus";
 import { OrderHeaderAlerts } from "./OrderHeaderAlerts";
 import { orderFiles, documentReviewNote } from "../orderFiles";
@@ -74,6 +76,7 @@ interface ProjectDetailProps {
   onBack: () => void;
   onUpdate: ProjectSaver;
   onDelete: () => void;
+  onSyncExternalProject?: (updated: Project) => void;
 }
 
 function stripMarkdown(text: string): string {
@@ -92,6 +95,7 @@ export default function ProjectDetail({
   onBack,
   onUpdate: persistProject,
   onDelete,
+  onSyncExternalProject,
 }: ProjectDetailProps) {
   const [newVersion, setNewVersion] = useState<boolean>(() => readOrderVersionPreference());
   const toggleVersion = () => {
@@ -102,6 +106,10 @@ export default function ProjectDetail({
     });
   };
   const [verificationResetFields, setVerificationResetFields] = useState<string[]>([]);
+  const [dropboxFiles, setDropboxFiles] = useState<ProjectDropboxFile[]>([]);
+  const [dropboxConfigured, setDropboxConfigured] = useState(false);
+  const [dropboxLoading, setDropboxLoading] = useState(false);
+  const [previewFileName, setPreviewFileName] = useState<string | null>(null);
   const geoReqId = useRef(0);
   const PlanResult = newVersion ? "details" : "div";
   const [isGenerating, setIsGenerating] = useState(false);
@@ -239,6 +247,28 @@ export default function ProjectDetail({
   const recordedFileCount = files?.count ?? documentTargets.filter(doc => currentResults?.[documentKeys[doc]]?.outcome === "produced" || (doc === "Job Order PDF" && !currentResults?.job_order && getAvailableDocumentLink(project.jobOrderLink))).length;
   const jobOrderFileLink = files ? files.jobLink : getAvailableDocumentLink(project.jobOrderLink);
   const documentFolderLink = getAvailableDocumentLink(project.folderLink);
+
+  useEffect(() => {
+    if (!documentFolderLink) {
+      setDropboxFiles([]);
+      setDropboxConfigured(false);
+      return;
+    }
+    const controller = new AbortController();
+    setDropboxLoading(true);
+    listProjectDocuments(project.id, controller.signal)
+      .then((res) => {
+        setDropboxConfigured(Boolean(res.configured));
+        setDropboxFiles(Array.isArray(res.files) ? res.files : []);
+        setDropboxLoading(false);
+      })
+      .catch((err) => {
+        if (err?.name === "AbortError") return;
+        setDropboxFiles([]);
+        setDropboxLoading(false);
+      });
+    return () => controller.abort();
+  }, [project.id, documentFolderLink]);
   const review = newVersion ? getOrderEnvironmentReview(formData) : undefined;
   const environmentalSaveHint = (field: keyof Project) =>
     newVersion && savedToast && savedEnvironmental.id === project.id && Object.hasOwn(savedEnvironmental, field) && savedEnvironmental[field] === formData[field]
@@ -2018,6 +2048,43 @@ export default function ProjectDetail({
                   className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-brand-700 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
                 >Check project folder<ExternalLink className="h-4 w-4" /></a>
               )}
+              {dropboxConfigured && (dropboxLoading || dropboxFiles.length > 0) && (
+                <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                    Dropbox PDFs ({dropboxFiles.length})
+                  </p>
+                  {dropboxLoading ? (
+                    <p className="text-xs text-slate-500 flex items-center gap-1.5">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking Dropbox folder...
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      {dropboxFiles.map((df) => (
+                        <div
+                          key={df.id || df.name}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-medium text-slate-800" title={df.name}>
+                              {df.name}
+                            </p>
+                            <p className="text-[10px] text-slate-500">
+                              {df.editableCandidate ? "Editable Job Order PDF" : "PDF Preview"}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setPreviewFileName(df.name)}
+                            className="shrink-0 rounded-md border border-brand-200 bg-white px-2.5 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-50"
+                          >
+                            {df.editableCandidate ? "Preview & Edit" : "Preview"}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
             <div className="space-y-2">
               {documentTargets.map((doc) => {
@@ -2189,6 +2256,22 @@ export default function ProjectDetail({
         </div>
       </div>
     </div>
+    {previewFileName && (
+      <OrderDocumentModal
+        project={formData}
+        fileName={previewFileName}
+        folderLink={documentFolderLink}
+        onClose={() => setPreviewFileName(null)}
+        onOrderSynced={(updated) => {
+          const prevBase = baseline.current;
+          const reconciled = reconcileProjectSave(currentForm.current, prevBase, updated);
+          baseline.current = preserveDirtyBaseline(currentForm.current, prevBase, updated);
+          currentForm.current = reconciled;
+          setFormData(reconciled);
+          onSyncExternalProject?.(updated);
+        }}
+      />
+    )}
     </>
   );
 }
