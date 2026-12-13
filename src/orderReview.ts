@@ -112,6 +112,28 @@ export function getOrderProgress(project: Project) {
 
 const verificationSources = ['projectAddress', 'latitude', 'longitude', 'state', 'county', 'city', 'civilDrawingsLink', 'folderLink'] as const;
 
+export const VERIFICATION_SOURCE_LABELS: Record<(typeof verificationSources)[number], string> = {
+  projectAddress: 'Project Address',
+  latitude: 'Coordinates',
+  longitude: 'Coordinates',
+  state: 'State',
+  county: 'County',
+  city: 'City',
+  civilDrawingsLink: 'Civil Drawings Link',
+  folderLink: 'Folder Link',
+};
+
+export function changedVerificationSources(before: Project, after: Project): string[] {
+  const labels: string[] = [];
+  for (const key of verificationSources) {
+    if (before[key] !== after[key]) {
+      const label = VERIFICATION_SOURCE_LABELS[key];
+      if (!labels.includes(label)) labels.push(label);
+    }
+  }
+  return labels;
+}
+
 export function planSourcesChanged(before: Project, after: Project): boolean {
   return verificationSources.some(key => before[key] !== after[key]);
 }
@@ -119,6 +141,49 @@ export function planSourcesChanged(before: Project, after: Project): boolean {
 export function invalidateChangedPlanVerification(before: Project, after: Project): Project {
   return after.plansUploaded && planSourcesChanged(before, after)
     ? { ...after, plansUploaded: false } : after;
+}
+
+export const ORDER_VERSION_STORAGE_KEY = 'swppp.orderDetail.newVersion';
+
+export function readOrderVersionPreference(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage?.getItem(ORDER_VERSION_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function writeOrderVersionPreference(enabled: boolean): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage?.setItem(ORDER_VERSION_STORAGE_KEY, enabled ? 'true' : 'false');
+    }
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+export function approveDisabledReason(state: {
+  isGenerating: boolean;
+  isRetriggering: boolean;
+  isSaving: boolean;
+  isAnalyzing: boolean;
+  newVersion: boolean;
+  plansUploaded?: boolean;
+  isIndustrial?: boolean;
+  verificationResetFields?: string[];
+}): string | null {
+  if (state.isGenerating) return 'Submitting approval...';
+  if (state.isRetriggering) return 'Waiting for environmental lookup refresh to finish.';
+  if (state.isSaving) return 'Saving your latest edits...';
+  if (state.newVersion && state.isAnalyzing) return 'Waiting for civil plan analysis to finish.';
+  if (!state.plansUploaded && !state.isIndustrial) {
+    if (state.verificationResetFields?.length) {
+      return `Plan verification cleared after updating ${state.verificationResetFields.join(', ')}. Re-check the box above to approve.`;
+    }
+    return 'Check the civil plans verification box above (or mark Industrial) to enable approval.';
+  }
+  return null;
 }
 
 // An approval or plan sign-off must still refer to the same site and drawings when

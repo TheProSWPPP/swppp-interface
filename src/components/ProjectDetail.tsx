@@ -10,7 +10,20 @@ import type { Project } from "../data";
 import { isOrderOptionSelected } from "../orderOptions";
 import { finishBeforeStart, formatDueDate } from "../documentQueue";
 import { OrderLookupWarnings, OrderReviewStatus } from './OrderReviewStatus';
-import { getOrderEnvironmentReview, recordedAreaText, hasRecordedAcreage, invalidateChangedPlanVerification, guardPlanVerification, planScanCanFillArea, orderActionConfirmation, planSourcesChanged } from '../orderReview';
+import {
+  getOrderEnvironmentReview,
+  recordedAreaText,
+  hasRecordedAcreage,
+  invalidateChangedPlanVerification,
+  changedVerificationSources,
+  approveDisabledReason,
+  readOrderVersionPreference,
+  writeOrderVersionPreference,
+  guardPlanVerification,
+  planScanCanFillArea,
+  orderActionConfirmation,
+  planSourcesChanged,
+} from '../orderReview';
 import { environmentLookupReview, boundedReviewNote } from '../environmentLookupReview';
 import { prepareRetriggerSave, requestProjectRetrigger, type LookupProvenance } from '../projectRetrigger';
 import {
@@ -80,7 +93,16 @@ export default function ProjectDetail({
   onUpdate: persistProject,
   onDelete,
 }: ProjectDetailProps) {
-  const [newVersion, setNewVersion] = useState(false);
+  const [newVersion, setNewVersion] = useState<boolean>(() => readOrderVersionPreference());
+  const toggleVersion = () => {
+    setNewVersion((showing) => {
+      const next = !showing;
+      writeOrderVersionPreference(next);
+      return next;
+    });
+  };
+  const [verificationResetFields, setVerificationResetFields] = useState<string[]>([]);
+  const geoReqId = useRef(0);
   const PlanResult = newVersion ? "details" : "div";
   const [isGenerating, setIsGenerating] = useState(false);
   const [isRetriggering, setIsRetriggering] = useState(false);
@@ -219,7 +241,7 @@ export default function ProjectDetail({
     return () => clearTimeout(timer);
   }, [formData, isApproved, isSaving, saveError]);
 
-  // Automatic County and City Extraction
+  // Automatic County and City Extraction (guarded against stale responses & user edits)
   useEffect(() => {
     if (
       !formData.latitude ||
@@ -234,51 +256,70 @@ export default function ProjectDetail({
 
     if (lat === "0" || lon === "0") return;
 
+    const reqId = ++geoReqId.current;
+    const requestedLat = formData.latitude;
+    const requestedLon = formData.longitude;
+    const controller = new AbortController();
+
     const timer = setTimeout(() => {
       fetch(
         `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=10`,
+        { signal: controller.signal },
       )
         .then((res) => res.json())
         .then((data) => {
-          if (data.address) {
-            // Extract county
-            if (data.address.county && !formData.county) {
-              handleChange(
-                "county",
-                data.address.county.replace(" County", ""),
-              );
-            }
-
-            // Extract city (try multiple fields as they vary by location)
-            if (!formData.city) {
-              const city =
-                data.address.city ||
+          if (!mounted.current || geoReqId.current !== reqId) return;
+          const live = currentForm.current;
+          if (live.latitude !== requestedLat || live.longitude !== requestedLon) return;
+          if (!data?.address) return;
+          const nextCounty = !live.county && data.address.county
+            ? data.address.county.replace(" County", "")
+            : undefined;
+          const nextCity = !live.city
+            ? (data.address.city ||
                 data.address.town ||
                 data.address.village ||
                 data.address.municipality ||
-                data.address.hamlet;
-
-              if (city) {
-                handleChange("city", city);
-              }
-            }
-          }
+                data.address.hamlet)
+            : undefined;
+          if (!nextCounty && !nextCity) return;
+          // Apply passive geocoding enrichment without clearing manual plan verification
+          setFormData((prev) => {
+            if (prev.latitude !== requestedLat || prev.longitude !== requestedLon) return prev;
+            return {
+              ...prev,
+              ...(nextCounty && !prev.county ? { county: nextCounty } : {}),
+              ...(nextCity && !prev.city ? { city: nextCity } : {}),
+            };
+          });
         })
-        .catch((err) => console.error("Location lookup failed:", err));
+        .catch((err) => {
+          if (err?.name !== "AbortError") console.error("Location lookup failed:", err);
+        });
     }, 1000); // Debounce to avoid hitting rate limits
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [formData.latitude, formData.longitude, isApproved]);
 
   const handleChange = (field: keyof Project, value: any) => {
     if (!conflictProject) setSaveError("");
+    if (field === "plansUploaded" && value) setVerificationResetFields([]);
     setFormData((prev) => {
       const updated = { ...prev, [field]: value };
       // Clear AI badge when user manually edits a field
       if (prev.aiFilledFields?.includes(field as string)) {
         updated.aiFilledFields = prev.aiFilledFields.filter((f) => f !== field);
       }
-      return newVersion ? invalidateChangedPlanVerification(prev, updated) : updated;
+      if (!newVersion) return updated;
+      const next = invalidateChangedPlanVerification(prev, updated);
+      if (prev.plansUploaded && !next.plansUploaded && field !== "plansUploaded") {
+        const changed = changedVerificationSources(prev, updated);
+        if (changed.length) setVerificationResetFields(changed);
+      }
+      return next;
     });
   };
 
@@ -600,11 +641,23 @@ export default function ProjectDetail({
   const finishInputDay = toDateInputFormat(formData.projectFinishDate, newVersion);
   const invalidProjectDates = finishBeforeStart(startInputDay, finishInputDay);
 
+  const hasUnsavedChanges = !isApproved && Object.keys(changedProjectFields(baseline.current, formData).patch).length > 1;
+  const approveHint = approveDisabledReason({
+    isGenerating,
+    isRetriggering,
+    isSaving,
+    isAnalyzing,
+    newVersion,
+    plansUploaded: formData.plansUploaded,
+    isIndustrial: formData.isIndustrial,
+    verificationResetFields,
+  });
+
   return (
     <>
-    {saveError && <div role="alert" className="mx-6 mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+    {saveError && <div role="alert" className="sticky top-2 z-30 mx-6 mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 shadow-md">
       {saveError}
-      {conflictProject && <button className="ml-3 underline" onClick={() => {
+      {conflictProject && <button className="ml-3 underline font-medium" onClick={() => {
         baseline.current = conflictProject;
         setFormData(conflictProject);
         setConflictProject(null);
@@ -752,7 +805,7 @@ export default function ProjectDetail({
             {newVersion && <OrderHeaderAlerts project={formData} />}
           </div>
         </div>
-        <button type="button" className="order-version-toggle" onClick={() => setNewVersion(showing => !showing)}>
+        <button type="button" className="order-version-toggle" onClick={toggleVersion}>
           {newVersion ? "Old version" : "New version"}
         </button>
       </div>
@@ -848,6 +901,7 @@ export default function ProjectDetail({
                 />
               </div>
             </div>
+            {review && <OrderReviewStatus project={project} review={review} />}
           </section>
 
           {/* Project Details */}
@@ -978,7 +1032,10 @@ export default function ProjectDetail({
                             onChange={(e) => {
                               const file = e.target.files?.[0] ?? null;
                               selectDrawing(file);
-                              if (newVersion && file && formData.plansUploaded) handleChange("plansUploaded", false);
+                              if (newVersion && file && formData.plansUploaded) {
+                                setVerificationResetFields(["Civil Drawings PDF"]);
+                                handleChange("plansUploaded", false);
+                              }
                             }}
                             disabled={isApproved}
                           />
@@ -1255,6 +1312,7 @@ export default function ProjectDetail({
                 </p>}
               </div>
             </div>
+            {review && <OrderReviewStatus project={project} review={review} />}
           </section>
 
           {/* Location & Environmental */}
@@ -1495,6 +1553,7 @@ export default function ProjectDetail({
                 </div>
               </div>
             </div>
+            {review && <OrderReviewStatus project={project} review={review} />}
           </section>
 
           {/* SWPPP Specifics */}
@@ -1610,6 +1669,7 @@ export default function ProjectDetail({
                 </div>
               </div>
             </div>
+            {review && <OrderReviewStatus project={project} review={review} />}
           </section>
         </div>
 
@@ -1652,6 +1712,7 @@ export default function ProjectDetail({
                 )
               )}
             </div>
+            {review && <OrderReviewStatus project={project} review={review} />}
           </section>
 
           {/* Actions Card */}
@@ -1681,10 +1742,29 @@ export default function ProjectDetail({
               )}
             />
 
-            <h4 id="order-actions-heading" className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-2">
-              Status & Actions
-            </h4>
-            {review ? <OrderReviewStatus project={project} review={review} /> : <p className="text-sm text-slate-500 mb-6 leading-relaxed">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <h4 id="order-actions-heading" className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+                Status & Actions
+              </h4>
+              {!isApproved && (
+                <span
+                  role="status"
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border",
+                    isSaving
+                      ? "bg-blue-50 text-blue-700 border-blue-200"
+                      : hasUnsavedChanges
+                        ? "bg-amber-50 text-amber-800 border-amber-200"
+                        : savedToast
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-slate-50 text-slate-500 border-slate-200",
+                  )}
+                >
+                  {isSaving ? "Saving..." : hasUnsavedChanges ? "Unsaved changes" : "Saved"}
+                </span>
+              )}
+            </div>
+            {!review && <p className="text-sm text-slate-500 mb-6 leading-relaxed">
               {isGenerated
                 ? "Automated generation recorded. Check individual file links and review notes below; the full package and delivery still need separate review."
                 : isApproved
@@ -1794,6 +1874,11 @@ export default function ProjectDetail({
                       </>
                     )}
                   </button>
+                  {approveHint && (
+                    <p className="text-xs text-slate-600 leading-relaxed" role="status">
+                      {approveHint}
+                    </p>
+                  )}
                 </>
               )}
 
@@ -1849,6 +1934,7 @@ export default function ProjectDetail({
                 </>
               )}
             </div>
+            {review && <OrderReviewStatus project={project} review={review} />}
           </section>
 
           {/* Generated Documents Links */}
@@ -2039,6 +2125,7 @@ export default function ProjectDetail({
                 )}
               </div>
             </div>
+            {review && <OrderReviewStatus project={project} review={review} />}
           </section>
         </div>
       </div>

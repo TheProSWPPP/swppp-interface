@@ -1,6 +1,7 @@
 import type {ProjectSaver} from '../projectPersistence';
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { Project } from "../data";
+import { DOCUMENT_PAGE_SIZE, type DocumentGroup } from "../documentQueue";
 import ProjectList from "./ProjectList";
 import ProjectDetail from "./ProjectDetail";
 import { AlertCircle, RotateCcw } from "lucide-react";
@@ -26,6 +27,15 @@ export default function Dashboard({
   onBulkDeleteProjects,
 }: DashboardProps) {
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilterState] = useState<"all" | DocumentGroup>("all");
+  const [shown, setShown] = useState(DOCUMENT_PAGE_SIZE);
+  const queueScrollY = useRef<number | null>(null);
+
+  const setStatusFilter = (value: "all" | DocumentGroup) => {
+    setStatusFilterState(value);
+    setShown(DOCUMENT_PAGE_SIZE);
+  };
 
   // Restore selected project from URL hash on load / projects change
   useEffect(() => {
@@ -51,9 +61,20 @@ export default function Dashboard({
     return () => window.removeEventListener("popstate", handlePop);
   }, [projects]);
 
+  // Restore queue scroll position after returning from an order
+  useEffect(() => {
+    if (!selectedProject && queueScrollY.current !== null) {
+      const y = queueScrollY.current;
+      queueScrollY.current = null;
+      requestAnimationFrame(() => window.scrollTo(0, y));
+    }
+  }, [selectedProject]);
+
   const openProject = (project: Project) => {
+    queueScrollY.current = window.scrollY;
     setSelectedProject(project);
     window.location.hash = `project-${project.id}`;
+    window.scrollTo({ top: 0, behavior: "instant" });
   };
 
   const closeProject = () => {
@@ -130,6 +151,12 @@ export default function Dashboard({
           onSelectProject={openProject}
           onDeleteProject={onDeleteProject}
           onBulkDeleteProjects={onBulkDeleteProjects}
+          searchQuery={searchQuery}
+          onSearchQueryChange={setSearchQuery}
+          statusFilter={statusFilter}
+          onStatusFilterChange={setStatusFilter}
+          shown={shown}
+          onShownChange={setShown}
         />
       )}
     </div>
