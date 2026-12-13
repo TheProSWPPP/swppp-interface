@@ -40,3 +40,15 @@ export function preserveDirtyBaseline(current:Project,base:Project,latest:Projec
  for(const key of Object.keys(current) as (keyof Project)[]){if(!serverFields.has(key)&&!equal(current[key],base[key]))(next as unknown as Record<string,unknown>)[key]=base[key];}
  return next;
 }
+export function mergeConflictResolution(current:Project,base:Project,server:Project,conflicts:string[]=[]){
+ const conflictSet=new Set(conflicts);
+ const form:Project={...server};
+ const baseline:Project={...server};
+ for(const key of Object.keys(current) as (keyof Project)[]){
+  if(serverFields.has(key)||conflictSet.has(key))continue;
+  if(!equal(current[key],base[key])){
+   (form as unknown as Record<string,unknown>)[key]=current[key];
+  }
+ }
+ return {form,baseline};
+}
