@@ -292,3 +292,32 @@ describe("project dates", () => {
     expect(html).not.toContain("2026-10-29 10:29:00");
   });
 });
+
+describe("new version layout invariants", () => {
+  it("renders OrderReviewStatus exactly once (in Status & Actions) and keeps order-actions-heading a direct section child", () => {
+    const prevWindow = globalThis.window;
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {
+        localStorage: {
+          getItem: (key: string) => (key === "swppp.orderDetail.newVersion" ? "true" : null),
+          setItem: () => {},
+          removeItem: () => {},
+        },
+      },
+    });
+    try {
+      const html = render({ status: "Pending Review" });
+      const reviewMatches = html.match(/class="order-review-status"/g) ?? [];
+      expect(reviewMatches).toHaveLength(1);
+      const envCheckMatches = html.match(/Environmental checks/g) ?? [];
+      expect(envCheckMatches).toHaveLength(1);
+      // Verify Status & Actions heading is a direct child of #order-actions (after the status indicator bar div)
+      const actionsSection = html.split('id="order-actions"')[1]?.split("</section>")[0] ?? "";
+      expect(actionsSection).toContain('class="order-review-status"');
+      expect(actionsSection).toMatch(/<div class="absolute top-0 left-0 w-full h-1[^"]*"><\/div><h4 id="order-actions-heading"/);
+    } finally {
+      Object.defineProperty(globalThis, "window", { configurable: true, value: prevWindow });
+    }
+  });
+});

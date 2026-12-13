@@ -990,7 +990,6 @@ export default function ProjectDetail({
                 />
               </div>
             </div>
-            {review && <OrderReviewStatus project={project} review={review} />}
           </section>
 
           {/* Project Details */}
@@ -1401,7 +1400,6 @@ export default function ProjectDetail({
                 </p>}
               </div>
             </div>
-            {review && <OrderReviewStatus project={project} review={review} />}
           </section>
 
           {/* Location & Environmental */}
@@ -1642,7 +1640,6 @@ export default function ProjectDetail({
                 </div>
               </div>
             </div>
-            {review && <OrderReviewStatus project={project} review={review} />}
           </section>
 
           {/* SWPPP Specifics */}
@@ -1758,7 +1755,6 @@ export default function ProjectDetail({
                 </div>
               </div>
             </div>
-            {review && <OrderReviewStatus project={project} review={review} />}
           </section>
         </div>
 
@@ -1801,7 +1797,6 @@ export default function ProjectDetail({
                 )
               )}
             </div>
-            {review && <OrderReviewStatus project={project} review={review} />}
           </section>
 
           {/* Actions Card */}
@@ -1831,15 +1826,13 @@ export default function ProjectDetail({
               )}
             />
 
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <h4 id="order-actions-heading" className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                Status & Actions
-              </h4>
+            <h4 id="order-actions-heading" className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-2 flex items-center justify-between gap-2">
+              <span>Status & Actions</span>
               {!isApproved && (
                 <span
                   role="status"
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium border",
+                    "ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium normal-case tracking-normal border",
                     isSaving
                       ? "bg-blue-50 text-blue-700 border-blue-200"
                       : hasUnsavedChanges
@@ -1852,7 +1845,7 @@ export default function ProjectDetail({
                   {isSaving ? "Saving..." : hasUnsavedChanges ? "Unsaved changes" : "Saved"}
                 </span>
               )}
-            </div>
+            </h4>
             {!review && <p className="text-sm text-slate-500 mb-6 leading-relaxed">
               {isGenerated
                 ? "Automated generation recorded. Check individual file links and review notes below; the full package and delivery still need separate review."
@@ -2251,7 +2244,6 @@ export default function ProjectDetail({
                 )}
               </div>
             </div>
-            {review && <OrderReviewStatus project={project} review={review} />}
           </section>
         </div>
       </div>
