@@ -71,7 +71,7 @@ function App() {
   const fetchProjects = () => {
     setIsLoading(true);
     setLoadError(false);
-    fetch("/api/projects", {
+    fetch("/api/projects?view=list", {
       credentials: "include",
     })
       .then((res) => {
@@ -162,6 +162,9 @@ function App() {
             loadError={loadError}
             onRetry={fetchProjects}
             onUpdateProject={handleUpdateProject}
+            onSyncProjectSummary={(synced) => {
+              setProjects((prev) => prev.map((p) => (p.id === synced.id ? { ...p, ...synced } : p)));
+            }}
             onDeleteProject={handleDeleteProject}
             onBulkDeleteProjects={handleBulkDeleteProjects}
           />

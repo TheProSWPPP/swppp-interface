@@ -1,0 +1,160 @@
+import type { Project } from "../data";
+
+export interface ProjectDropboxFile {
+  id: string;
+  name: string;
+  rev: string;
+  size: number;
+  serverModified: string;
+  documentKey: string;
+  editableCandidate: boolean;
+}
+
+export interface PdfAcroField {
+  name: string;
+  label: string;
+  value: string;
+  multiline: boolean;
+  readOnly: boolean;
+  richText: boolean;
+  editable: boolean;
+  pageIndex: number;
+  leftPct: number;
+  topPct: number;
+  widthPct: number;
+  heightPct: number;
+}
+
+export interface InspectedPdfDocument {
+  file: {
+    id: string;
+    name: string;
+    pathDisplay?: string;
+    rev: string;
+    size: number;
+    serverModified: string;
+    documentKey: string;
+  };
+  pageCount: number;
+  hasAcroForm: boolean;
+  editable: boolean;
+  fields: PdfAcroField[];
+}
+
+export interface SavePdfResult {
+  ok?: boolean;
+  savedToDropbox?: boolean;
+  noChanges?: boolean;
+  conflict?: boolean;
+  error?: string;
+  appliedFields?: string[];
+  file?: InspectedPdfDocument["file"];
+  fields?: PdfAcroField[];
+  latest?: InspectedPdfDocument;
+  orderSync?: {
+    attempted: boolean;
+    ok: boolean;
+    updatedFields?: string[];
+    error?: string;
+    project?: Project;
+  };
+}
+
+export async function listProjectDocuments(
+  projectId: string,
+  signal?: AbortSignal,
+): Promise<{ configured: boolean; folderPath?: string | null; files: ProjectDropboxFile[] }> {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/documents`, {
+    credentials: "include",
+    signal,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+export async function inspectProjectDocument(
+  projectId: string,
+  fileName: string,
+  { fresh = false, signal }: { fresh?: boolean; signal?: AbortSignal } = {},
+): Promise<InspectedPdfDocument> {
+  const qs = new URLSearchParams({ file: fileName });
+  if (fresh) qs.set("fresh", "1");
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/documents/inspect?${qs.toString()}`, {
+    credentials: "include",
+    signal,
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+export function projectDocumentPageUrl(projectId: string, fileName: string, page: number, rev: string): string {
+  const qs = new URLSearchParams({ file: fileName, page: String(page), rev });
+  return `/api/projects/${encodeURIComponent(projectId)}/documents/page?${qs.toString()}`;
+}
+
+export function projectDocumentRawUrl(projectId: string, fileName: string): string {
+  const qs = new URLSearchParams({ file: fileName });
+  return `/api/projects/${encodeURIComponent(projectId)}/documents/raw?${qs.toString()}`;
+}
+
+export async function saveProjectDocument(
+  projectId: string,
+  payload: {
+    file: string;
+    baseRev: string;
+    fields: Record<string, string>;
+    syncOrderFields?: boolean;
+    orderExpectedValues?: Record<string, unknown>;
+  },
+): Promise<SavePdfResult> {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/documents/save`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify(payload),
+  });
+  const data = (await res.json()) as SavePdfResult;
+  if (res.status === 409 && data.conflict) {
+    return { ...data, ok: false, conflict: true };
+  }
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function draftKey(projectId: string, fileName: string, rev: string): string {
+  return `swppp.pdfDraft:${projectId}:${fileName}:${rev}`;
+}
+
+export function readPdfDraft(projectId: string, fileName: string, rev: string): Record<string, string> | null {
+  try {
+    const raw = window.localStorage?.getItem(draftKey(projectId, fileName, rev));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writePdfDraft(projectId: string, fileName: string, rev: string, values: Record<string, string>): boolean {
+  try {
+    if (Object.keys(values).length === 0) {
+      window.localStorage?.removeItem(draftKey(projectId, fileName, rev));
+    } else {
+      window.localStorage?.setItem(draftKey(projectId, fileName, rev), JSON.stringify(values));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearPdfDraft(projectId: string, fileName: string, rev: string): void {
+  try {
+    window.localStorage?.removeItem(draftKey(projectId, fileName, rev));
+  } catch {
+    // Ignore
+  }
+}

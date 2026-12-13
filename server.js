@@ -2,6 +2,8 @@ import {ensureContactLookups,registerImportContactLookup,lookupMessages} from '.
 import {ensureImportReceipts,claimImportRow,completeImportRow,finalizeImportJob} from './lib/leadImportReceipts.js';
 import {fetchPublishedWordpressPosts} from './lib/wpPublishedInventory.js';
 import {stripGenerationMetadata,projectGenerationView,updateProject,mergeProjectPatch,mergePlanAnalysis,recordGenerationDispatchFailure,registerGenerationResultRoute,callbackSecretValid} from './lib/projectGenerationResults.js';
+import { projectListSummary } from './lib/projectListView.js';
+import { createDropboxBridgeClient, registerProjectDocumentRoutes } from './lib/projectDocuments.js';
 import {createApprovalObservationRecorder} from './lib/sdrApprovalObservations.js';
 import {registerApprovalObservationHealth} from './lib/sdrApprovalObservationHealth.js';
 import {registerSdrPreparationEvidenceRoutes} from './lib/sdrPreparationEvidenceRoutes.js';
@@ -5469,24 +5471,48 @@ app.post("/api/sdr/drafts/:id/approve-and-send", async (req, res) => {
 });
 
 app.get("/api/projects", async (req, res) => {
+  const listOnly = req.query.view === "list";
+  const formatProject = listOnly ? projectListSummary : projectGenerationView;
   if (!process.env.DATABASE_URL) {
-    // Migration for memory mode
-    memoryProjects = memoryProjects.map((p) =>
-      p.status === "New" ? { ...p, status: "Pending Review" } : p
-    );
-    return res.json(memoryProjects.map(projectGenerationView));
+    if (!listOnly) {
+      memoryProjects = memoryProjects.map((p) =>
+        p.status === "New" ? { ...p, status: "Pending Review" } : p
+      );
+    }
+    return res.json(memoryProjects.map(formatProject));
   }
 
   try {
-    // Auto-migrate "New" to "Pending Review" in DB
-    await pool.query(
-      "UPDATE projects SET status = 'Pending Review', data = jsonb_set(data, '{status}', '\"Pending Review\"') WHERE status = 'New' AND archived = FALSE"
-    );
+    // Keep ?view=list strictly read-only (no write side effect on queue loads).
+    if (!listOnly) {
+      await pool.query(
+        "UPDATE projects SET status = 'Pending Review', data = jsonb_set(data, '{status}', '\"Pending Review\"') WHERE status = 'New' AND archived = FALSE"
+      );
+    }
 
     const result = await pool.query(
       "SELECT data FROM projects WHERE archived = FALSE ORDER BY id DESC"
     );
-    res.json(result.rows.map((r) => projectGenerationView(r.data)));
+    res.json(result.rows.map((r) => formatProject(r.data)));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/api/projects/:id", async (req, res) => {
+  const { id } = req.params;
+  if (!process.env.DATABASE_URL) {
+    const found = memoryProjects.find((p) => p.id === id);
+    if (!found) return res.status(404).json({ error: "Not found" });
+    return res.json(projectGenerationView(found));
+  }
+  try {
+    const result = await pool.query(
+      "SELECT data FROM projects WHERE id = $1 AND archived = FALSE",
+      [id]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: "Not found" });
+    res.json(projectGenerationView(result.rows[0].data));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -5584,6 +5610,15 @@ app.post("/api/projects", async (req, res) => {
 // This route remains behind the existing Basic authentication wall.
 registerImportContactLookup(app, process.env.DATABASE_URL ? pool : null);
 registerGenerationResultRoute(app, { pool: process.env.DATABASE_URL ? pool : null, secret: N8N_CALLBACK_SECRET });
+const dropboxBridgeClient = createDropboxBridgeClient({
+  webhookUrl: process.env.DROPBOX_N8N_WEBHOOK_URL,
+  secret: process.env.DROPBOX_N8N_WEBHOOK_SECRET,
+});
+registerProjectDocumentRoutes(app, {
+  pool: process.env.DATABASE_URL ? pool : null,
+  bridgeClient: dropboxBridgeClient,
+  updateProject,
+});
 app.put("/api/projects/:id", async (req, res) => {
   const { id } = req.params;
   if (!process.env.DATABASE_URL) {
