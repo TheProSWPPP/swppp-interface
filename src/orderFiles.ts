@@ -13,8 +13,8 @@ export function documentReviewNote(value: unknown): string | undefined {
 }
 
 function fileKey(name: string) {
-  if (/^NOI\b/.test(name)) return "noi";
-  if (/^NOT\b/.test(name)) return "not";
+  if (/\bNOI\b/i.test(name)) return "noi";
+  if (/\bNOT\b/i.test(name)) return "not";
   return Object.keys(names).find(key => names[key] === name) ?? name;
 }
 

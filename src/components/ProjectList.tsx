@@ -39,6 +39,12 @@ interface ProjectListProps {
   onSelectProject: (project: Project) => void;
   onDeleteProject: (projectId: string) => void;
   onBulkDeleteProjects: (projectIds: string[]) => void;
+  searchQuery?: string;
+  onSearchQueryChange?: (value: string) => void;
+  statusFilter?: "all" | DocumentGroup;
+  onStatusFilterChange?: (value: "all" | DocumentGroup) => void;
+  shown?: number;
+  onShownChange?: (updater: number | ((prev: number) => number)) => void;
 }
 
 const groupColors: Record<DocumentGroup, string> = {
@@ -60,14 +66,29 @@ export default function ProjectList({
   onSelectProject,
   onDeleteProject,
   onBulkDeleteProjects,
+  searchQuery: controlledSearch,
+  onSearchQueryChange,
+  statusFilter: controlledStatus,
+  onStatusFilterChange,
+  shown: controlledShown,
+  onShownChange,
 }: ProjectListProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilterState] = useState<"all" | DocumentGroup>("all");
-  const [shown, setShown] = useState(DOCUMENT_PAGE_SIZE);
+  const [localSearchQuery, setLocalSearchQuery] = useState("");
+  const [localStatusFilter, setLocalStatusFilter] = useState<"all" | DocumentGroup>("all");
+  const [localShown, setLocalShown] = useState(DOCUMENT_PAGE_SIZE);
+  const searchQuery = controlledSearch !== undefined ? controlledSearch : localSearchQuery;
+  const setSearchQuery = onSearchQueryChange ?? setLocalSearchQuery;
+  const statusFilter = controlledStatus !== undefined ? controlledStatus : localStatusFilter;
+  const shown = controlledShown !== undefined ? controlledShown : localShown;
+  const setShown = onShownChange ?? setLocalShown;
   const setStatusFilter = (value: "all" | DocumentGroup) => {
-    setStatusFilterState(value);
-    setShown(DOCUMENT_PAGE_SIZE);
+    if (onStatusFilterChange) {
+      onStatusFilterChange(value);
+    } else {
+      setLocalStatusFilter(value);
+      setLocalShown(DOCUMENT_PAGE_SIZE);
+    }
   };
   const groupCounts = countDocumentGroups(projects);
   const [pendingDelete, setPendingDelete] = useState<

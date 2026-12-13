@@ -28,4 +28,15 @@ describe("opt-in order file records", () => {
     expect(files.count).toBe(1);
     expect(files.earlier[0].link).toBe(url);
   });
+  it("maps Mississippi Small Construction NOI without duplicating the NOI row", () => {
+    const msProject = {
+      stateTemplateName: "Mississippi Small",
+      generationState: "current",
+      generation: { outputs: { noi: record("noi", "produced", url) } },
+    } as unknown as Project;
+    const files = orderFiles(msProject);
+    expect(files.keys["Small Construction NOI"]).toBe("noi");
+    expect(files.targets.filter((t) => /\bNOI\b/i.test(t))).toHaveLength(1);
+    expect(files.count).toBe(1);
+  });
 });

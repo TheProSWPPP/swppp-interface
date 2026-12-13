@@ -11,6 +11,10 @@
 .order-site-warning-link { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; color: #84510e; text-decoration: underline; text-underline-offset: 2px; padding: .4rem 0; }
 .order-check-list { padding: 0; list-style: none; margin: .35rem 0 0; }
 .order-check-list li + li { border-top: 1px solid #e2e8ee; }
+.order-check-row { display: flex; align-items: flex-start; gap: .35rem; }
+.order-check-row details { flex: 1; min-width: 0; }
+.order-check-jump { flex: none; margin-top: .55rem; padding: .2rem .45rem; border: 1px solid #d2dce3; border-radius: .35rem; background: #f8fafc; color: #125d86; font-size: .74rem; font-weight: 600; cursor: pointer; }
+.order-check-jump:hover { background: #eef5fa; border-color: #a9c3d4; }
 .order-check-list summary { display: grid; align-items: center; grid-template-columns: auto 1fr auto auto; gap: .45rem; min-height: 44px; font-size: .85rem; cursor: pointer; }
 .order-check-list summary::-webkit-details-marker { display: none; }
 .order-check-list summary span { padding: .15rem .4rem; border-radius: .3rem; text-align: right; font-size: .75rem; }
