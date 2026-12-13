@@ -19,8 +19,6 @@ import {
   invalidateChangedPlanVerification,
   changedVerificationSources,
   approveDisabledReason,
-  readOrderVersionPreference,
-  writeOrderVersionPreference,
   guardPlanVerification,
   planScanCanFillArea,
   orderActionConfirmation,
@@ -97,14 +95,7 @@ export default function ProjectDetail({
   onDelete,
   onSyncExternalProject,
 }: ProjectDetailProps) {
-  const [newVersion, setNewVersion] = useState<boolean>(() => readOrderVersionPreference());
-  const toggleVersion = () => {
-    setNewVersion((showing) => {
-      const next = !showing;
-      writeOrderVersionPreference(next);
-      return next;
-    });
-  };
+  const newVersion = false;
   const [verificationResetFields, setVerificationResetFields] = useState<string[]>([]);
   const [dropboxFiles, setDropboxFiles] = useState<ProjectDropboxFile[]>([]);
   const [dropboxConfigured, setDropboxConfigured] = useState(false);
@@ -129,7 +120,7 @@ export default function ProjectDetail({
   const [savedToast, setSavedToast] = useState(false);
   const [savedEnvironmental, setSavedEnvironmental] = useState<Partial<Project>>({});
   const [formData, setFormData] = useState<Project>(project);
-  const historicalArea = newVersion ? recordedAreaText(formData.landDisturbanceArea) : "";
+  const historicalArea = recordedAreaText(formData.landDisturbanceArea);
   const currentForm = useRef(project);
   const baseline = useRef(project);
   const saving = useRef(false);
@@ -367,8 +358,8 @@ export default function ProjectDetail({
             };
           });
         })
-        .catch((err) => {
-          if (err?.name !== "AbortError") console.error("Location lookup failed:", err);
+        .catch(() => {
+          // Optional background reverse-geocoding; ignore network/CORS failures quietly
         });
     }, 1000); // Debounce to avoid hitting rate limits
 
@@ -894,9 +885,6 @@ export default function ProjectDetail({
             {newVersion && <OrderHeaderAlerts project={formData} />}
           </div>
         </div>
-        <button type="button" className="order-version-toggle" onClick={toggleVersion}>
-          {newVersion ? "Old version" : "New version"}
-        </button>
       </div>
       {newVersion && <nav className="order-section-nav" aria-label="Order sections">
         {Object.entries({"order-project":"Project details","order-environment":"Environmental","order-actions":"Actions","order-documents":"Documents"}).map(([id,label]) =>
@@ -1383,7 +1371,7 @@ export default function ProjectDetail({
                   newVersion={newVersion}
                   id="order-input-landDisturbanceArea"
                   type="number"
-                  value={historicalArea && !isApproved ? "" : formData.landDisturbanceArea ?? ""}
+                  value={historicalArea ? "" : formData.landDisturbanceArea ?? ""}
                   onChange={(e) =>
                     handleChange(
                       "landDisturbanceArea",
@@ -2026,7 +2014,9 @@ export default function ProjectDetail({
             </h4>
             <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
               <p className="text-sm font-semibold text-slate-800">
-                {recordedFileCount} of {documentTargets.length} file links recorded
+                {recordedFileCount === 0 && dropboxFiles.length > 0
+                  ? `${dropboxFiles.length} PDF${dropboxFiles.length === 1 ? "" : "s"} in Dropbox folder`
+                  : `${recordedFileCount} of ${documentTargets.length} file links recorded`}
               </p>
               <p className="text-xs leading-relaxed text-slate-600">
                 Project status and folder links do not confirm document contents or customer delivery.
@@ -2068,6 +2058,7 @@ export default function ProjectDetail({
                           <button
                             type="button"
                             onClick={() => setPreviewFileName(df.name)}
+                            style={{ minHeight: "32px" }}
                             className="shrink-0 rounded-md border border-brand-200 bg-white px-2.5 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-50"
                           >
                             {df.editableCandidate ? "Preview & Edit" : "Preview"}
