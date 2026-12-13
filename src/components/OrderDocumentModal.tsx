@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   X,
   ExternalLink,
@@ -76,6 +77,13 @@ function fieldReviewReason(
   if (/^\[VERIFY\b/i.test(trimmed)) return "Contains automated [VERIFY] marker — replace with confirmed value";
   if (envReasons[field.name]) return envReasons[field.name];
   return null;
+}
+
+function formatDropboxModified(iso?: string): string {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return parsed.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 export default function OrderDocumentModal({
@@ -299,26 +307,33 @@ export default function OrderDocumentModal({
 
   const sidebarFields = tab === "pending" ? pendingFields : (doc?.fields ?? []);
 
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-5 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-5 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label={`Document viewer: ${fileName}`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !saving) onClose();
+      }}
     >
       <div className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <FileText className="h-4 w-4 shrink-0 text-brand-600" />
-            <h3 className="truncate text-sm font-bold text-slate-900">{fileName}</h3>
-            {doc && (
-              <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 font-mono text-[11px] text-slate-600">
-                rev {doc.file.rev.slice(0, 10)}
+            <h3 className="truncate text-sm font-bold text-slate-900" title={fileName}>{fileName}</h3>
+            {doc && formatDropboxModified(doc.file.serverModified) && (
+              <span
+                className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-500"
+                title={`Dropbox revision ${doc.file.rev}`}
+              >
+                Updated {formatDropboxModified(doc.file.serverModified)}
               </span>
             )}
             {doc && (
               <span
+                title={`Dropbox revision ${doc.file.rev}`}
                 className={
                   doc.editable
                     ? "rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700"
@@ -406,16 +421,24 @@ export default function OrderDocumentModal({
             </div>
           </div>
         ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1.45fr)_360px]">
+          <div
+            className={`grid min-h-0 flex-1 grid-cols-1 ${
+              doc.hasAcroForm ? "lg:grid-cols-[minmax(0,1.45fr)_360px]" : ""
+            }`}
+          >
             {/* Left pane: Actual rendered PDF canvas with real AcroForm overlays */}
-            <div className="flex min-h-0 flex-col border-b border-slate-200 bg-slate-100 lg:border-b-0 lg:border-r">
-              <div className="flex items-center justify-between border-b border-slate-200 bg-white/80 px-3 py-2 text-xs text-slate-600">
+            <div
+              className={`flex min-h-0 flex-col bg-slate-100 ${
+                doc.hasAcroForm ? "border-b border-slate-200 lg:border-b-0 lg:border-r" : ""
+              }`}
+            >
+              <div className="flex items-center justify-between border-b border-slate-200 bg-white/90 px-3 py-2 text-xs text-slate-600">
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     disabled={page <= 1}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="rounded border border-slate-200 bg-white p-1 hover:bg-slate-50 disabled:opacity-40"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40"
                     aria-label="Previous page"
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
@@ -427,7 +450,7 @@ export default function OrderDocumentModal({
                     type="button"
                     disabled={page >= doc.pageCount}
                     onClick={() => setPage((p) => Math.min(doc.pageCount, p + 1))}
-                    className="rounded border border-slate-200 bg-white p-1 hover:bg-slate-50 disabled:opacity-40"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40"
                     aria-label="Next page"
                   >
                     <ChevronRight className="h-3.5 w-3.5" />
@@ -438,7 +461,7 @@ export default function OrderDocumentModal({
                     type="button"
                     disabled={zoom <= 80}
                     onClick={() => setZoom((z) => Math.max(80, z - 20))}
-                    className="rounded border border-slate-200 bg-white p-1 hover:bg-slate-50 disabled:opacity-40"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40"
                     aria-label="Zoom out"
                   >
                     <ZoomOut className="h-3.5 w-3.5" />
@@ -448,7 +471,7 @@ export default function OrderDocumentModal({
                     type="button"
                     disabled={zoom >= 160}
                     onClick={() => setZoom((z) => Math.min(160, z + 20))}
-                    className="rounded border border-slate-200 bg-white p-1 hover:bg-slate-50 disabled:opacity-40"
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40"
                     aria-label="Zoom in"
                   >
                     <ZoomIn className="h-3.5 w-3.5" />
@@ -459,7 +482,10 @@ export default function OrderDocumentModal({
               <div className="min-h-0 flex-1 overflow-auto p-4">
                 <div
                   className="relative mx-auto bg-white shadow-lg ring-1 ring-slate-300/70"
-                  style={{ width: `${zoom}%`, maxWidth: zoom === 100 ? "680px" : "none" }}
+                  style={{
+                    width: `${zoom}%`,
+                    maxWidth: zoom === 100 ? (doc.hasAcroForm ? "680px" : "820px") : "none",
+                  }}
                 >
                   {imgError ? (
                     <div className="flex flex-col items-center justify-center gap-2 py-24 text-center text-xs text-slate-600">
@@ -494,9 +520,10 @@ export default function OrderDocumentModal({
                       const isActive = activeField === f.name;
                       if (!f.editable) return null;
                       const sharedClass = [
-                        "absolute rounded-[2px] px-1 text-[10px] leading-tight text-slate-950 transition-colors focus:outline-none",
+                        "absolute box-border min-h-0 min-w-0 rounded-[2px] px-1 py-0 text-[10px] text-slate-950 transition-colors focus:outline-none",
+                        f.multiline ? "leading-tight" : "leading-none",
                         isActive
-                          ? "z-20 border-2 border-brand-600 bg-white shadow-sm ring-2 ring-brand-500/25"
+                          ? "z-20 border border-brand-600 bg-white shadow-sm ring-1 ring-brand-500/35"
                           : isEdited
                             ? "z-10 border border-emerald-500 bg-emerald-50"
                             : needsReview
@@ -508,6 +535,8 @@ export default function OrderDocumentModal({
                         top: `${f.topPct}%`,
                         width: `${f.widthPct}%`,
                         height: `${f.heightPct}%`,
+                        minHeight: 0,
+                        minWidth: 0,
                       };
                       return f.multiline ? (
                         <textarea
@@ -538,9 +567,9 @@ export default function OrderDocumentModal({
               </div>
             </div>
 
-            {/* Right sidebar: Pending / Editable fields & Revision-checked Save */}
+            {/* Right sidebar: shown only for editable AcroForm PDFs */}
+            {doc.hasAcroForm && (
             <div className="flex min-h-0 flex-col bg-white">
-              {doc.hasAcroForm ? (
                 <>
                   <div className="border-b border-slate-200 px-4 py-3 space-y-2">
                     <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1">
@@ -647,18 +676,22 @@ export default function OrderDocumentModal({
 
                   {doc.editable && (
                     <div className="space-y-2.5 border-t border-slate-200 bg-slate-50 px-4 py-3">
-                      <label className={`flex items-center gap-2 text-xs ${orderLockedForSync ? "text-slate-400" : "text-slate-700 cursor-pointer"}`}>
-                        <input
-                          type="checkbox"
-                          checked={!orderLockedForSync && syncOrderFields}
-                          disabled={orderLockedForSync || saving}
-                          onChange={(e) => setSyncOrderFields(e.target.checked)}
-                          className="h-3.5 w-3.5 rounded border-slate-300 text-brand-600 disabled:opacity-50"
-                        />
-                        {orderLockedForSync
-                          ? `Order is ${project.status} (PDF-only save)`
-                          : "Also update matching order fields"}
-                      </label>
+                      {orderLockedForSync ? (
+                        <p className="text-[11px] text-slate-500">
+                          PDF-only save · order is already {project.status}
+                        </p>
+                      ) : (
+                        <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={syncOrderFields}
+                            disabled={saving}
+                            onChange={(e) => setSyncOrderFields(e.target.checked)}
+                            className="h-3.5 w-3.5 rounded border-slate-300 text-brand-600 disabled:opacity-50"
+                          />
+                          Also update matching order fields
+                        </label>
+                      )}
                       {saveNotice && (
                         <div
                           role="status"
@@ -699,30 +732,13 @@ export default function OrderDocumentModal({
                     </div>
                   )}
                 </>
-              ) : (
-                <div className="flex flex-1 flex-col justify-between p-4 text-xs text-slate-600">
-                  <div className="space-y-2">
-                    <p className="font-semibold text-slate-900">Read-only document preview</p>
-                    <p>
-                      This PDF does not use editable AcroForm fields (or is a generated deliverable). Inspect pages directly here, or open it in Dropbox to annotate or edit.
-                    </p>
-                  </div>
-                  {folderLink && (
-                    <a
-                      href={folderLink}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-50"
-                    >
-                      Open in Dropbox <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
-                  )}
-                </div>
-              )}
             </div>
+            )}
           </div>
         )}
       </div>
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalContent, document.body) : modalContent;
 }
