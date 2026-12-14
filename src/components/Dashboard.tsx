@@ -37,8 +37,8 @@ export default function Dashboard({
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilterState] = useState<QueueFilter>("daily");
-  const [sort, setSort] = useState<QueueSort>("due");
+  const [statusFilter, setStatusFilterState] = useState<QueueFilter>("all");
+  const [sort, setSort] = useState<QueueSort>("newest");
   const [shown, setShown] = useState(DOCUMENT_PAGE_SIZE);
   const queueScrollY = useRef<number | null>(null);
 

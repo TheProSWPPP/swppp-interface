@@ -135,11 +135,14 @@ export function visibleSlice<T>(items: T[], shown: number): { items: T[]; remain
   return { items: items.slice(0, n), remaining: items.length - n };
 }
 
+export const DAILY_REVIEW_DAYS = 14;
 export type QueueSort = "due" | "newest" | "name";
 export type QueueFilter = "daily" | "older" | "all" | "historical" | DocumentGroup;
 
 export function projectQueue(projects: Project[], query: string, filter: QueueFilter, sort: QueueSort, now = new Date()) {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  // Include today and the previous N-1 calendar days, even across daylight saving changes.
+  const firstDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() - DAILY_REVIEW_DAYS + 1);
   const terms = query.toLowerCase().trim().split(/\s+/);
   const hits = projects.filter(p => {
     const text = [p.projectName, p.companyName, p.email, p.contactName, p.projectAddress, p.city, p.state, p.id]
@@ -154,12 +157,13 @@ export function projectQueue(projects: Project[], query: string, filter: QueueFi
     counts[group]++;
     if (historical) counts.historical++;
     // A failed run still needs attention, regardless of the original deadline.
-    const older = historical || (project.status === "Pending Review" && olderThanThirtyDays(project, now));
+    // Keep requests with unknown receipt dates visible until staff can place them.
+    const received = parseWallDate(project.dateReceived);
+    const older = historical || (project.status === "Pending Review" && !!received && received < firstDay);
     const workload = group === "ready" ? null : older ? "older" : "daily";
     if (workload) counts[workload]++;
     if (filter !== "all" && filter !== group && filter !== workload && !(filter === "historical" && historical)) continue;
     const due = parseWallDate(project.dueDate);
-    const received = parseWallDate(project.dateReceived);
     // Keep today's work first. Older dates run backwards so last week's work
     // stays ahead of the historical backlog. Unknown dates always come last.
     const bucket = !due ? 2 : due.getTime() < start ? 1 : 0;
@@ -167,7 +171,11 @@ export function projectQueue(projects: Project[], query: string, filter: QueueFi
   }
   rows.sort((a, b) => {
     if (sort === "name") return (a.project.projectName || "").localeCompare(b.project.projectName || "", "en", {numeric:true, sensitivity:"base"});
-    if (sort === "newest") return (b.received?.getTime() ?? 0) - (a.received?.getTime() ?? 0);
+    // Stable sort preserves the API's latest-first arrival order for same-day requests.
+    if (sort === "newest") {
+      if (!a.received || !b.received) return Number(!!b.received) - Number(!!a.received);
+      return b.received.getTime() - a.received.getTime();
+    }
     return a.bucket - b.bucket || (a.bucket === 1 ? -1 : 1) * ((a.due?.getTime() ?? 0) - (b.due?.getTime() ?? 0));
   });
   return { rows, counts };
