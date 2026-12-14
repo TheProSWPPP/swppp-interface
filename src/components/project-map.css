@@ -31,7 +31,7 @@
 }
 .project-map .site-toolbar>div button {min-height:44px}
 .project-map .site-zoom button {padding:0}
-.project-map button:enabled:hover {background:#e3f2f8}
+.project-map button:enabled:hover:where(:not(.sheet-marker)) {background:#e3f2f8}
 .project-map button:disabled {opacity:.5}
 .project-map :is(.site-toolbar,.site-layers) button[aria-pressed=true] {background:#0b496b;color:white}
 .project-map button:focus-visible {outline:3px solid #24a9ea;outline-offset:1px}
@@ -73,7 +73,13 @@ body:has(.project-map dialog[open]) {overflow:hidden}
 .plan-viewport {overflow:auto;position:relative;max-height:52dvh;overscroll-behavior:contain}
 .site-view[data-expanded=true] .plan-viewport {max-height:63dvh}
 .plan-viewport:focus-visible {outline:3px solid #1177a4;outline-offset:-3px}
-.site-paper {min-height:48px}
+.site-paper {min-height:48px;margin-inline:auto}
+.site-history,.plan-coverage {font-size:13px;line-height:1.55;color:#385571;overflow-wrap:anywhere}
+.site-history {padding:0 12px;border:1px solid #d5e5ee;border-radius:10px;background:#fff}
+.site-history summary {padding-block:12px;cursor:pointer;color:#115e82;font-weight:650}
+.site-history p,.site-history ul {margin:0 0 10px}
+.plan-coverage p+p {margin-top:4px;color:#8c4510}
+.plan-heading:empty {display:none}
 .site-paper img {width:100%;display:block}
 .project-map .site-paper .sheet-marker {position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);width:44px;height:44px;min-width:44px;padding:0;background:transparent;border:0;box-shadow:none}
 .sheet-marker span {display:flex;align-items:center;justify-content:center;gap:2px;min-width:30px;height:30px;padding:0 6px;font-weight:700;background:#075780;color:white;border:2px solid white;border-radius:16px;box-shadow:0 1px 5px #0e2d4a66}

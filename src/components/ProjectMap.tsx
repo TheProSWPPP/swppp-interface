@@ -1,8 +1,16 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { AlertTriangle, Expand, Layers, MapPin, Shrink, Waves } from "lucide-react";
 import type { Project } from "../data";
-import { countyConflict, parcelSource, siteContext, sitePoint, type SitePoint } from "../siteMap";
+import {
+  countyConflict,
+  outsideState,
+  parcelSource,
+  siteContext,
+  sitePoint,
+  type SitePoint,
+} from "../siteMap";
 import { focusOrderSection } from "../orderSectionFocus";
+import type { CivilStatus } from "./useCivilStatus";
 import type { View } from "./SiteBasemap";
 import SiteDrawings from "./SiteDrawings";
 import { useDrawingReview } from "./useDrawingReview";
@@ -17,16 +25,14 @@ const Basemap = lazy(() =>
     ),
   })),
 );
-type Props = { project: Project; reviewUrl?: string };
+type Props = { project: Project; civil?: CivilStatus };
 
-export default function ProjectMap({ project, reviewUrl }: Props) {
+export default function ProjectMap({ project, civil }: Props) {
   const site = sitePoint(project.latitude, project.longitude);
-  return (
-    <MapPanel key={JSON.stringify([project.id, site])} site={site} project={project} reviewUrl={reviewUrl} />
-  );
+  return <MapPanel key={JSON.stringify([project.id, site])} site={site} project={project} civil={civil} />;
 }
 
-function MapPanel({ project, site, reviewUrl }: Props & { site: SitePoint | null }) {
+function MapPanel({ project, site, civil }: Props & { site: SitePoint | null }) {
   const view = useRef<View>({ center: site ?? [0, 0], zoom: 16 });
   const modal = useRef<HTMLDialogElement>(null);
   const expand = useRef<HTMLButtonElement>(null);
@@ -36,12 +42,18 @@ function MapPanel({ project, site, reviewUrl }: Props & { site: SitePoint | null
   const [parcels, setParcels] = useState(false);
   const [plans, setPlans] = useState(false);
   const { approximate, conflict, sheets } = siteContext(project);
-  const hasPlans = !!reviewUrl || sheets.length > 0;
+  const hasPlans = !!civil?.url || sheets.length > 0 || !!civil?.unavailable;
+  const separate =
+    !!civil && !!(civil.status || civil.blocked || civil.pending || civil.unavailable || civil.denied);
+  const recorded = project.planAnalysisDate?.slice(0, 10);
+  const outlier = site && outsideState(project, site);
   const expanded = expandRequested && !!(site || hasPlans);
+  if (expandRequested && !expanded) setExpanded(false);
+  if (plans && !hasPlans) setPlans(false);
   const drawing = hasPlans && (plans || !site);
   const mismatch = countyConflict(project);
-  const source = site && !mismatch ? parcelSource(project, site) : undefined;
-  const review = useDrawingReview(reviewUrl, drawing);
+  const source = site && !mismatch && !outlier ? parcelSource(project, site) : undefined;
+  const review = useDrawingReview(civil, drawing);
 
   const restoreFocus = useRef(false);
   useLayoutEffect(() => {
@@ -58,18 +70,52 @@ function MapPanel({ project, site, reviewUrl }: Props & { site: SitePoint | null
     };
   }, [expanded]);
 
+  const addressNote = conflict && (
+    <div className="site-conflict">
+      <AlertTriangle size={17} />
+      <div>
+        <strong>Check the site address</strong>
+        <div>Order · {project.projectAddress}</div>
+        <div>
+          Recorded analysis{recorded ? " · " + recorded : ""}
+          {conflict.page ? " · p. " + conflict.page : ""} · {conflict.address}
+        </div>
+        {site && <div>The pin uses the saved order coordinates.</div>}
+      </div>
+    </div>
+  );
   const notices = (
     <>
-      {conflict && (
+      {!separate && addressNote}
+      {separate && addressNote && (
+        <details className="site-history">
+          <summary>Check the site address in the recorded analysis</summary>
+          <p>This recorded analysis may refer to a different PDF. Check its revision separately.</p>
+          {addressNote}
+        </details>
+      )}
+      {outlier && !mismatch && (
         <div className="site-conflict">
           <AlertTriangle size={17} />
           <div>
-            <strong>Check the site address</strong>
-            <div>Order · {project.projectAddress}</div>
-            <div>
-              Drawing{conflict.page ? " · p. " + conflict.page : ""} · {conflict.address}
-            </div>
-            {site && <div>The pin uses the saved order coordinates.</div>}
+            <strong>Check the site location</strong>
+            <div>The saved coordinates fall outside the geographic range of {project.state}.</div>
+          </div>
+        </div>
+      )}
+      {civil?.blocked && (
+        <p className="site-info" role="status">
+          Drawing source changing. The preview will refresh after the update.
+        </p>
+      )}
+      {civil?.unavailable && (
+        <div className="site-conflict" role="status">
+          <AlertTriangle size={17} />
+          <div>
+            Couldn’t confirm the latest PDF. {civil.url && "The last confirmed version may be out of date. "}
+            <button type="button" className="plan-link" onClick={civil.refresh}>
+              Retry status
+            </button>
           </div>
         </div>
       )}
@@ -147,7 +193,7 @@ function MapPanel({ project, site, reviewUrl }: Props & { site: SitePoint | null
           </button>
         </div>
         {drawing ? (
-          <SiteDrawings review={review} sheets={sheets} />
+          <SiteDrawings review={review} sheets={sheets} recorded={recorded} separate={separate} />
         ) : (
           site && (
             <>
@@ -216,7 +262,25 @@ function MapPanel({ project, site, reviewUrl }: Props & { site: SitePoint | null
   return (
     <section className="project-map" aria-label="Site map">
       {expanded ? (
-        <dialog ref={modal} aria-label="Expanded site map" onCancel={() => setExpanded(false)}>
+        <dialog
+          ref={modal}
+          aria-label="Expanded site map"
+          onCancel={() => setExpanded(false)}
+          onClose={(event) => {
+            if (!event.currentTarget.open) setExpanded(false);
+          }}
+          onClick={(event) => {
+            if (event.target !== event.currentTarget) return;
+            const rect = event.currentTarget.getBoundingClientRect();
+            if (
+              event.clientX < rect.left ||
+              event.clientX > rect.right ||
+              event.clientY < rect.top ||
+              event.clientY > rect.bottom
+            )
+              setExpanded(false);
+          }}
+        >
           {panel}
         </dialog>
       ) : (

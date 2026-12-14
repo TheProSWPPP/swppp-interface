@@ -29,72 +29,89 @@ export function sitePoint(latitude: unknown, longitude: unknown): SitePoint | nu
   return covered ? [lat, lon] : null;
 }
 
-// Source: https://www2.census.gov/geo/docs/reference/state.txt
-const stateCodes: Record<string, [string, string]> = {
-  "01": ["AL", "Alabama"],
-  "02": ["AK", "Alaska"],
-  "04": ["AZ", "Arizona"],
-  "05": ["AR", "Arkansas"],
-  "06": ["CA", "California"],
-  "08": ["CO", "Colorado"],
-  "09": ["CT", "Connecticut"],
-  "10": ["DE", "Delaware"],
-  "11": ["DC", "District of Columbia"],
-  "12": ["FL", "Florida"],
-  "13": ["GA", "Georgia"],
-  "15": ["HI", "Hawaii"],
-  "16": ["ID", "Idaho"],
-  "17": ["IL", "Illinois"],
-  "18": ["IN", "Indiana"],
-  "19": ["IA", "Iowa"],
-  "20": ["KS", "Kansas"],
-  "21": ["KY", "Kentucky"],
-  "22": ["LA", "Louisiana"],
-  "23": ["ME", "Maine"],
-  "24": ["MD", "Maryland"],
-  "25": ["MA", "Massachusetts"],
-  "26": ["MI", "Michigan"],
-  "27": ["MN", "Minnesota"],
-  "28": ["MS", "Mississippi"],
-  "29": ["MO", "Missouri"],
-  "30": ["MT", "Montana"],
-  "31": ["NE", "Nebraska"],
-  "32": ["NV", "Nevada"],
-  "33": ["NH", "New Hampshire"],
-  "34": ["NJ", "New Jersey"],
-  "35": ["NM", "New Mexico"],
-  "36": ["NY", "New York"],
-  "37": ["NC", "North Carolina"],
-  "38": ["ND", "North Dakota"],
-  "39": ["OH", "Ohio"],
-  "40": ["OK", "Oklahoma"],
-  "41": ["OR", "Oregon"],
-  "42": ["PA", "Pennsylvania"],
-  "44": ["RI", "Rhode Island"],
-  "45": ["SC", "South Carolina"],
-  "46": ["SD", "South Dakota"],
-  "47": ["TN", "Tennessee"],
-  "48": ["TX", "Texas"],
-  "49": ["UT", "Utah"],
-  "50": ["VT", "Vermont"],
-  "51": ["VA", "Virginia"],
-  "53": ["WA", "Washington"],
-  "54": ["WV", "West Virginia"],
-  "55": ["WI", "Wisconsin"],
-  "56": ["WY", "Wyoming"],
-  "60": ["AS", "American Samoa"],
-  "66": ["GU", "Guam"],
-  "69": ["MP", "Northern Mariana Islands"],
-  "72": ["PR", "Puerto Rico"],
-  "74": ["UM", "U.S. Minor Outlying Islands"],
-  "78": ["VI", "U.S. Virgin Islands"],
+// Census state codes and 2024 cartographic boundary file extents, rounded to 0.001°.
+// https://www2.census.gov/geo/docs/reference/state.txt
+// https://www2.census.gov/geo/tiger/GENZ2024/shp/cb_2024_us_state_500k.zip
+const stateCodes: Record<string, [string, string, number[]]> = {
+  "01": ["AL", "Alabama", [-88.473, 30.223, -84.889, 35.008]],
+  "02": ["AK", "Alaska", [-179.147, 51.216, 179.778, 71.388]],
+  "04": ["AZ", "Arizona", [-114.817, 31.332, -109.045, 37.004]],
+  "05": ["AR", "Arkansas", [-94.618, 33.004, -89.641, 36.5]],
+  "06": ["CA", "California", [-124.41, 32.534, -114.131, 42.009]],
+  "08": ["CO", "Colorado", [-109.06, 36.992, -102.042, 41.003]],
+  "09": ["CT", "Connecticut", [-73.728, 40.98, -71.787, 42.051]],
+  "10": ["DE", "Delaware", [-75.789, 38.451, -75.049, 39.839]],
+  "11": ["DC", "District of Columbia", [-77.12, 38.792, -76.909, 38.995]],
+  "12": ["FL", "Florida", [-87.635, 24.521, -80.031, 31.001]],
+  "13": ["GA", "Georgia", [-85.605, 30.358, -80.84, 35.001]],
+  "15": ["HI", "Hawaii", [-178.335, 18.91, -154.807, 28.402]],
+  "16": ["ID", "Idaho", [-117.243, 41.988, -111.044, 49.001]],
+  "17": ["IL", "Illinois", [-91.513, 36.97, -87.495, 42.508]],
+  "18": ["IN", "Indiana", [-88.098, 37.772, -84.785, 41.761]],
+  "19": ["IA", "Iowa", [-96.639, 40.376, -90.14, 43.501]],
+  "20": ["KS", "Kansas", [-102.052, 36.993, -94.588, 40.003]],
+  "21": ["KY", "Kentucky", [-89.572, 36.497, -81.965, 39.147]],
+  "22": ["LA", "Louisiana", [-94.043, 28.929, -88.817, 33.019]],
+  "23": ["ME", "Maine", [-71.084, 42.978, -66.95, 47.46]],
+  "24": ["MD", "Maryland", [-79.488, 37.912, -75.049, 39.723]],
+  "25": ["MA", "Massachusetts", [-73.508, 41.238, -69.928, 42.887]],
+  "26": ["MI", "Michigan", [-90.418, 41.696, -82.413, 48.239]],
+  "27": ["MN", "Minnesota", [-97.239, 43.499, -89.494, 49.384]],
+  "28": ["MS", "Mississippi", [-91.655, 30.175, -88.098, 34.996]],
+  "29": ["MO", "Missouri", [-95.775, 35.996, -89.099, 40.614]],
+  "30": ["MT", "Montana", [-116.049, 44.358, -104.04, 49.001]],
+  "31": ["NE", "Nebraska", [-104.054, 40.0, -95.308, 43.002]],
+  "32": ["NV", "Nevada", [-120.006, 35.002, -114.04, 42.002]],
+  "33": ["NH", "New Hampshire", [-72.557, 42.697, -70.611, 45.305]],
+  "34": ["NJ", "New Jersey", [-75.56, 38.929, -73.894, 41.357]],
+  "35": ["NM", "New Mexico", [-109.05, 31.332, -103.002, 37.0]],
+  "36": ["NY", "New York", [-79.762, 40.496, -71.856, 45.016]],
+  "37": ["NC", "North Carolina", [-84.322, 33.842, -75.461, 36.588]],
+  "38": ["ND", "North Dakota", [-104.049, 45.935, -96.555, 49.001]],
+  "39": ["OH", "Ohio", [-84.82, 38.403, -80.519, 41.977]],
+  "40": ["OK", "Oklahoma", [-103.003, 33.616, -94.431, 37.002]],
+  "41": ["OR", "Oregon", [-124.566, 41.992, -116.464, 46.291]],
+  "42": ["PA", "Pennsylvania", [-80.52, 39.72, -74.69, 42.27]],
+  "44": ["RI", "Rhode Island", [-71.863, 41.146, -71.121, 42.019]],
+  "45": ["SC", "South Carolina", [-83.354, 32.038, -78.547, 35.215]],
+  "46": ["SD", "South Dakota", [-104.058, 42.48, -96.437, 45.945]],
+  "47": ["TN", "Tennessee", [-90.31, 34.983, -81.647, 36.678]],
+  "48": ["TX", "Texas", [-106.646, 25.837, -93.508, 36.501]],
+  "49": ["UT", "Utah", [-114.053, 36.998, -109.041, 42.002]],
+  "50": ["VT", "Vermont", [-73.438, 42.727, -71.465, 45.017]],
+  "51": ["VA", "Virginia", [-83.675, 36.541, -75.242, 39.466]],
+  "53": ["WA", "Washington", [-124.763, 45.544, -116.916, 49.002]],
+  "54": ["WV", "West Virginia", [-82.645, 37.201, -77.72, 40.639]],
+  "55": ["WI", "Wisconsin", [-92.888, 42.492, -86.805, 47.081]],
+  "56": ["WY", "Wyoming", [-111.055, 40.995, -104.052, 45.006]],
+  "60": ["AS", "American Samoa", [-171.09, -14.549, -168.143, -11.047]],
+  "66": ["GU", "Guam", [144.618, 13.234, 144.957, 13.654]],
+  "69": ["MP", "Northern Mariana Islands", [144.886, 14.11, 146.065, 20.553]],
+  "72": ["PR", "Puerto Rico", [-67.945, 17.883, -65.221, 18.516]],
+  "74": ["UM", "U.S. Minor Outlying Islands", []],
+  "78": ["VI", "U.S. Virgin Islands", [-65.085, 17.675, -64.566, 18.416]],
 };
+function countyCode(project: Project) {
+  const code = String(project.countyFips || "").trim();
+  return /^\d{4}$/.test(code) ? code.padStart(5, "0") : code;
+}
 export function countyConflict(project: Project) {
   const state = project.state?.trim().toLowerCase();
-  const code = String(project.countyFips || "").trim();
+  const code = countyCode(project);
   if (!state || !/^\d{5}$/.test(code)) return;
   const entry = stateCodes[code.slice(0, 2)];
-  if (entry && !entry.some((name) => name.toLowerCase() === state)) return entry[1];
+  if (entry && entry[0].toLowerCase() !== state && entry[1].toLowerCase() !== state) return entry[1];
+}
+// A coarse outlier check only. Allow for near-border and coastal coordinates.
+export function outsideState(project: Project, [lat, lon]: SitePoint) {
+  const state = project.state?.trim().toLowerCase();
+  if (!state) return false;
+  const entry = Object.values(stateCodes).find(
+    ([ab, name]) => ab.toLowerCase() === state || name.toLowerCase() === state,
+  );
+  if (!entry?.[2].length) return false;
+  const [west, south, east, north] = entry[2];
+  return lon < west - 0.02 || lon > east + 0.02 || lat < south - 0.02 || lat > north + 0.02;
 }
 
 const sources = {
@@ -118,7 +135,7 @@ export type ParcelSource = (typeof sources)[keyof typeof sources];
 
 export function parcelSource(project: Project, [lat, lon]: SitePoint): ParcelSource | undefined {
   const state = project.state?.trim() || "";
-  const county = String(project.countyFips || "").trim();
+  const county = countyCode(project);
   const matches = (name: RegExp, prefix: string) =>
     (state ? name.test(state) : county.startsWith(prefix)) && (!county || county.startsWith(prefix));
   if (matches(/^(TX|Texas)$/i, "48") && lat >= 25.8 && lat <= 36.51 && lon >= -106.66 && lon <= -93.5)
@@ -127,7 +144,7 @@ export function parcelSource(project: Project, [lat, lon]: SitePoint): ParcelSou
     return sources.florida;
   if (
     matches(/^(KY|Kentucky)$/i, "21") &&
-    (county ? county === "21067" : /^Fayette( County)?$/i.test(project.county || "")) &&
+    (county ? county === "21067" : /^Fayette( County)?$/i.test(project.county?.trim() || "")) &&
     lat >= 37.84 &&
     lat <= 38.24 &&
     lon >= -84.68 &&
@@ -136,23 +153,74 @@ export function parcelSource(project: Project, [lat, lon]: SitePoint): ParcelSou
     return sources.fayette;
 }
 
+const aliases: Record<string, string> = {
+  north: "n",
+  south: "s",
+  east: "e",
+  west: "w",
+  northwest: "nw",
+  northeast: "ne",
+  southwest: "sw",
+  southeast: "se",
+  street: "st",
+  saint: "st",
+  road: "rd",
+  avenue: "ave",
+  drive: "dr",
+  boulevard: "blvd",
+  highway: "hwy",
+  parkway: "pkwy",
+  court: "ct",
+  lane: "ln",
+  circle: "cir",
+  terrace: "ter",
+  place: "pl",
+  trail: "trl",
+  route: "rte",
+  expressway: "expy",
+};
+function tokens(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/['’.]/g, "")
+    .replace(/\s*-\s*/g, "-")
+    .split(/[^a-z0-9-]+/)
+    .filter(Boolean)
+    .map((t) => (Object.hasOwn(aliases, t) ? aliases[t] : t.replace(/^0+(?=\d)/, "")));
+}
+function street(value: unknown) {
+  if (typeof value !== "string") return;
+  const [number, ...words] = tokens(value.split(",")[0]);
+  if (!/^\d+[a-z]?(?:-\d+[a-z]?)?$/.test(number) || !words.length) return;
+  const suffix = words.findIndex(
+    (t, i) => i > 0 && /^(st|rd|ave|dr|blvd|pkwy|ct|ln|cir|ter|pl|trl|expy)$/.test(t),
+  );
+  return { number, words: suffix >= 0 ? words.slice(0, suffix + 1) : words };
+}
 export function siteContext(project: Project) {
   const raw = project.planAnalysisRaw;
   const locationNote = project.environmentLookupNotes?.overall || "";
-  const approximate = /geocod|approximate/i.test(locationNote);
+  const approximate =
+    project.environmentLookupStatus?.coordinates === "inferred" || /geocod|approximate/i.test(locationNote);
   const evidence = raw?.evidence?.siteAddress;
-  const street = (value: unknown) =>
-    typeof value === "string" ? value.trim().match(/^(\d+)\s+/)?.[1] : undefined;
   const saved = street(project.projectAddress);
   const drawing = street(raw?.siteAddress);
   const page = evidence?.page;
-  const conflict =
+  const quote = typeof evidence?.quote === "string" ? tokens(evidence.quote) : [];
+  // Compare only supported address tokens. City/ZIP omissions and common street abbreviations are benign.
+  const different =
     saved &&
     drawing &&
-    saved !== drawing &&
-    evidence?.verified === "text" &&
-    typeof evidence.quote === "string" &&
-    new RegExp("\\b" + drawing + "\\b").test(evidence.quote)
+    (saved.number !== drawing.number ||
+      saved.words.some((w, i) => drawing.words[i] !== undefined && drawing.words[i] !== w));
+  const supported =
+    drawing &&
+    quote.some(
+      (token, i) =>
+        token === drawing.number && drawing.words.slice(0, 2).every((w, j) => quote[i + j + 1] === w),
+    );
+  const conflict =
+    different && supported && evidence?.verified === "text"
       ? {
           address: String(raw?.siteAddress).slice(0, 180),
           page: Number.isInteger(page) && page > 0 ? page : null,
@@ -161,17 +229,18 @@ export function siteContext(project: Project) {
   const sheets: { page: number; sheet: string; title: string }[] = [];
   if (Array.isArray(raw?.sheetIndex)) {
     for (const row of raw.sheetIndex) {
-      if (!Number.isInteger(row?.page) || row.page <= 0 || typeof row.title !== "string") continue;
+      if (!Number.isInteger(row?.page) || row.page <= 0) continue;
+      const title = typeof row.title === "string" ? row.title.trim() : "";
       if (
-        !/erosion|grading|drainage|site[_ ]plan|stormwater|sediment|construction entrance|bmp\b/i.test(
-          row.kind + " " + row.title,
+        !/erosion|grading|drainage|site[_ ]plan|storm[ _-]*water|sediment|construction entrance|swp(?:ppp?|3)|bmps?\b|storm pollution prevention/i.test(
+          row.kind + " " + title,
         )
       )
         continue;
       sheets.push({
         page: row.page,
         sheet: typeof row.sheet === "string" ? row.sheet.slice(0, 40) : "",
-        title: row.title.slice(0, 160),
+        title: title.slice(0, 160) || "SWPPP sheet",
       });
     }
   }
@@ -186,6 +255,8 @@ export function parcelImage(
   width: number,
   height: number,
 ) {
+  if (!(width > 0 && height > 0)) throw Error("Empty parcel viewport");
+  const scale = Math.min(1, 4096 / Math.max(width, height));
   return (
     source.url +
     "/export?" +
@@ -193,7 +264,7 @@ export function parcelImage(
       bbox: extent.join(","),
       bboxSR: "3857",
       imageSR: "3857",
-      size: [width, height].join(","),
+      size: [width, height].map((n) => Math.max(1, Math.round(n * scale))).join(","),
       format: "png32",
       transparent: "true",
       f: "image",
@@ -262,7 +333,13 @@ export function readReview(html: string) {
             surface.points[i].slice(0, 3).every(Number.isFinite),
         ),
     );
-  return { maps, hasTerrain };
+  const pages = Number.isInteger(data.pages) && data.pages > 0 ? data.pages : undefined;
+  const warnings: string[] = Array.isArray(data.warnings)
+    ? data.warnings.filter((w: unknown) => typeof w === "string" && w.trim())
+    : [];
+  if (maps.length !== data.maps.length)
+    warnings.push("Some drawing references could not be displayed. Check the original PDF.");
+  return { maps, hasTerrain, pages, warnings };
 }
 
 export type PinGroup = { x: number; y: number; ids: number[] };

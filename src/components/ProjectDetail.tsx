@@ -1,5 +1,6 @@
 import { SectionLinks, SurveyPrint } from "./SurveyHeader";
 import CivilReview from "./CivilReview";
+import { useCivilStatus } from "./useCivilStatus";
 import ProjectMap from "./ProjectMap";
 import { sitePoint } from "../siteMap";
 import OrderReadiness from "./OrderReadiness";
@@ -76,7 +77,6 @@ import {
 } from "lucide-react";
 import {
   cn,
-  parseCoordinate,
   formatWaterwayUrl,
   toDateInputFormat,
   fromDateInputFormat,
@@ -121,7 +121,6 @@ export default function ProjectDetail({
   const [verificationResetFields, setVerificationResetFields] = useState<string[]>([]);
   const [dropboxFiles, setDropboxFiles] = useState<ProjectDropboxFile[]>([]);
   const [folderState, setFolderState] = useState<FolderState>("none");
-  const [reviewVersion, setReviewVersion] = useState<string>();
   const [folderRetry, retryFolder] = useState(0);
   const [suggestion, setSuggestion] = useState<{county?:string; city?:string} | null>(null);
   const [geoMessage, setGeoMessage] = useState("");
@@ -146,6 +145,9 @@ export default function ProjectDetail({
   const [savedToast, setSavedToast] = useState(false);
   const [savedEnvironmental, setSavedEnvironmental] = useState<Partial<Project>>({});
   const [formData, setFormData] = useState<Project>(project);
+  const civil = useCivilStatus(project, isAnalyzing ||
+    (formData.civilDrawingsLink || "") !== (project.civilDrawingsLink || "") ||
+    (formData.folderLink || "") !== (project.folderLink || ""));
   const historicalArea = recordedAreaText(formData.landDisturbanceArea);
   const currentForm = useRef(project);
   const baseline = useRef(project);
@@ -358,12 +360,12 @@ export default function ProjectDetail({
   }, [formData.latitude, formData.longitude, formData.city, formData.county, formData.projectAddress]);
   const suggestLocation = async () => {
     const id = ++geoReqId.current;
-    const lat = parseCoordinate(formData.latitude);
-    const lon = parseCoordinate(formData.longitude);
-    if (!Number.isFinite(+lat) || !Number.isFinite(+lon) || Math.abs(+lat) > 90 || Math.abs(+lon) > 180 || (!+lat && !+lon)) {
+    const point = sitePoint(formData.latitude, formData.longitude);
+    if (!point) {
       setGeoMessage("Check the coordinates first.");
       return;
     }
+    const [lat,lon] = point;
     setGeoMessage("Looking up location…");
     try {
       const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=10`, {signal: AbortSignal.timeout(10000)});
@@ -845,9 +847,7 @@ export default function ProjectDetail({
                     disabled={isApproved}
                   />
                 </div>
-                <ProjectMap project={project} reviewUrl={reviewVersion && /^[a-f0-9]{64}$/.test(reviewVersion)
-                  ? "/api/projects/" + encodeURIComponent(project.id) + "/civil-review?version=" + reviewVersion
-                  : undefined} />
+                <ProjectMap project={project} civil={civil} />
                 <div className="space-y-2">
                   <label htmlFor="order-input-projectStartDate" className="text-sm font-medium text-slate-700">
                     <CalendarRange size={16} aria-hidden="true"/>Start Date<AiBadge field="projectStartDate" />
@@ -943,7 +943,7 @@ export default function ProjectDetail({
 
                 </div>
                 <div className="plan-tools md:col-span-2">
-                  <CivilReview key={project.id} projectId={project.id} onVersion={setReviewVersion} />
+                  <CivilReview key={project.id} review={civil} />
                   {/* AI Plan Analysis */}
                   {(!isApproved || formData.planAnalysisSummary) && <div className="order-plan-analysis space-y-3">
                       {!isApproved && <>
@@ -1327,7 +1327,7 @@ export default function ProjectDetail({
               <Map className="h-4 w-4" /> Location & Environmental
             </h4>
             <OrderLookupWarnings review={review} />
-            {!isApproved && formData.latitude && formData.longitude && (!formData.city || !formData.county) && (
+            {!isApproved && sitePoint(formData.latitude,formData.longitude) && (!formData.city || !formData.county) && (
               <div className="mb-4 text-sm text-slate-600">
                 {suggestion ? <button className="font-semibold text-brand-700" onClick={() => {
                   if (!currentForm.current.county && suggestion.county) handleChange("county", suggestion.county);

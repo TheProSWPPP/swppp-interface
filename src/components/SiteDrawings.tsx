@@ -6,7 +6,17 @@ import type { useDrawingReview } from "./useDrawingReview";
 type Index = ReturnType<typeof siteContext>["sheets"];
 type Review = ReturnType<typeof useDrawingReview>;
 
-export default function SiteDrawings({ review, sheets }: { review: Review; sheets: Index }) {
+export default function SiteDrawings({
+  review,
+  sheets,
+  recorded,
+  separate,
+}: {
+  review: Review;
+  sheets: Index;
+  recorded?: string;
+  separate?: boolean;
+}) {
   const { url, data, page, failed, retry, change } = review;
   const sheet = data?.maps[page];
   return (
@@ -16,7 +26,15 @@ export default function SiteDrawings({ review, sheets }: { review: Review; sheet
           <select
             aria-label="Drawing page"
             value={page}
-            onChange={(event) => change({ page: Number(event.target.value), selected: 0, zoom: 1 })}
+            onChange={(event) =>
+              change({
+                page: Number(event.target.value),
+                selected: 0,
+                zoom: 1,
+                grouped: false,
+                focus: review.focus + 1,
+              })
+            }
           >
             {data.maps.map((m, i) => (
               <option key={m.page} value={i}>
@@ -44,25 +62,44 @@ export default function SiteDrawings({ review, sheets }: { review: Review; sheet
         ) : (
           <p role="status">Loading drawings…</p>
         ))}
-      {data && !sheet && <p>No stormwater labels were located on the sheets.</p>}
-      {sheet ? (
-        <SheetViewer key={url + "-" + sheet.page} review={review} sheet={sheet} />
-      ) : (
-        sheets.length > 0 && (
-          <>
-            <p>Sheet references from the recorded plan analysis. Page numbers refer to the original PDF.</p>
-            <ul>
-              {sheets.map((row, i) => (
-                <li key={i}>
-                  <b>
-                    {row.sheet || "Sheet"} · p. {row.page}
-                  </b>{" "}
-                  {row.title}
-                </li>
-              ))}
-            </ul>
-          </>
-        )
+      {data && (
+        <div className="plan-coverage">
+          {sheet ? (
+            <p>
+              Showing {data.maps.length}
+              {data.pages ? " of " + data.pages : ""} PDF{" "}
+              {data.pages === 1 || (!data.pages && data.maps.length === 1) ? "page" : "pages"}. This preview
+              includes up to six pages and one example per label type.
+            </p>
+          ) : (
+            <p>No labels available in this preview. Check the original PDF.</p>
+          )}
+          {data.warnings.map((w, i) => (
+            <p key={i}>{w}</p>
+          ))}
+        </div>
+      )}
+      {sheet && <SheetViewer key={url + "-" + sheet.page} review={review} sheet={sheet} />}
+      {sheets.length > 0 && (
+        <details className="site-history" key={String(separate)} open={!separate}>
+          <summary>
+            Recorded sheet index{recorded ? " · " + recorded : ""} · {sheets.length}
+          </summary>
+          <p>
+            Page numbers refer to the original PDF used for the recorded analysis.
+            {separate && " This may be a different revision. Check the source before using these pages."}
+          </p>
+          <ul>
+            {sheets.map((row, i) => (
+              <li key={i}>
+                <b>
+                  {row.sheet || "Sheet"} · p. {row.page}
+                </b>{" "}
+                {row.title}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
     </div>
   );
@@ -74,24 +111,61 @@ function SheetViewer({ review, sheet }: { review: Review; sheet: Sheet }) {
   const viewport = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [dimensions, setDimensions] = useState({ width: 0, height: 0 });
-  const [group, setGroup] = useState<number[]>();
+  const { source, page, focus, pan: panRef } = review;
   const ref = sheet.refs[selected];
   const { width, height } = dimensions;
   const markers = pinGroups(sheet.refs, width, height);
+  const active = markers.find((m) => m.ids.includes(selected));
+  const group = review.grouped && active && active.ids.length > 1 ? active.ids : undefined;
   const ids = group ?? sheet.refs.map((_, i) => i);
   useLayoutEffect(() => {
-    const node = paper.current!;
-    const observer = new ResizeObserver(() => {
-      setDimensions({ width: node.clientWidth, height: node.clientHeight });
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
+    const node = paper.current!,
+      box = viewport.current!,
+      image = node.querySelector("img")!;
+    function measure() {
+      if (!image.naturalWidth || !box.clientWidth) return;
+      const limit = parseFloat(getComputedStyle(box).maxHeight) || window.innerHeight;
+      const fit = Math.min(box.clientWidth, (limit * image.naturalWidth) / image.naturalHeight);
+      node.style.width = Math.floor(fit * zoom) + "px";
+      const w = node.clientWidth,
+        h = node.clientHeight;
+      setDimensions((old) => (old.width === w && old.height === h ? old : { width: w, height: h }));
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    image.addEventListener("load", measure);
+    window.addEventListener("resize", measure);
+    measure();
+    return () => {
+      observer.disconnect();
+      image.removeEventListener("load", measure);
+      window.removeEventListener("resize", measure);
+    };
+  }, [zoom]);
   useLayoutEffect(() => {
     const box = viewport.current!;
-    box.scrollLeft = ref.pin[0] * width - box.clientWidth / 2;
-    box.scrollTop = ref.pin[1] * height - box.clientHeight / 2;
-  }, [ref, width, height]);
+    if (!width || !height || paper.current?.clientWidth !== width) return;
+    const saved = panRef.current;
+    if (saved?.source === source && saved.page === page && saved.zoom === zoom && saved.focus === focus) {
+      box.scrollLeft = saved.x * (box.scrollWidth - box.clientWidth);
+      box.scrollTop = saved.y * (box.scrollHeight - box.clientHeight);
+    } else {
+      box.scrollLeft = ref.pin[0] * width - box.clientWidth / 2;
+      box.scrollTop = ref.pin[1] * height - box.clientHeight / 2;
+    }
+  }, [width, height, ref, focus, page, source, zoom, panRef]);
+  function rememberPan() {
+    const box = viewport.current;
+    if (!box?.clientWidth || !width || paper.current?.clientWidth !== width) return;
+    panRef.current = {
+      source,
+      page,
+      zoom,
+      focus,
+      x: box.scrollLeft / Math.max(1, box.scrollWidth - box.clientWidth),
+      y: box.scrollTop / Math.max(1, box.scrollHeight - box.clientHeight),
+    };
+  }
   useLayoutEffect(() => {
     const box = list.current!;
     const button = box.querySelector<HTMLElement>("[aria-pressed=true]");
@@ -101,8 +175,11 @@ function SheetViewer({ review, sheet }: { review: Review; sheet: Sheet }) {
     if (rect.top < bounds.top || rect.bottom > bounds.bottom) box.scrollTop += rect.top - bounds.top;
   }, [group, selected]);
   function chooseMarker(indices: number[]) {
-    setGroup(indices.length > 1 ? indices : undefined);
-    change({ selected: indices.includes(selected) ? selected : indices[0] });
+    change({
+      grouped: indices.length > 1,
+      focus: focus + 1,
+      selected: indices.includes(selected) ? selected : indices[0],
+    });
     if (indices.length > 1)
       requestAnimationFrame(() => {
         const box = list.current;
@@ -135,8 +212,15 @@ function SheetViewer({ review, sheet }: { review: Review; sheet: Sheet }) {
             <Scan size={17} />
           </button>
         </div>
-        <div ref={viewport} className="plan-viewport" role="region" tabIndex={0} aria-label="Drawing sheet">
-          <div ref={paper} className="site-paper" style={{ width: zoom * 100 + "%" }}>
+        <div
+          ref={viewport}
+          onScroll={rememberPan}
+          className="plan-viewport"
+          role="region"
+          tabIndex={0}
+          aria-label="Drawing sheet"
+        >
+          <div ref={paper} className="site-paper">
             <img src={sheet.image} alt={"Drawing page " + sheet.page} draggable={false} />
             {width > 0 &&
               height > 0 &&
@@ -183,7 +267,7 @@ function SheetViewer({ review, sheet }: { review: Review; sheet: Sheet }) {
             {group ? "Grouped labels" : "References"} · {ids.length}
           </strong>
           {group && (
-            <button className="plan-link" type="button" onClick={() => setGroup(undefined)}>
+            <button className="plan-link" type="button" onClick={() => change({ grouped: false })}>
               Show all
             </button>
           )}
@@ -194,7 +278,7 @@ function SheetViewer({ review, sheet }: { review: Review; sheet: Sheet }) {
               key={i}
               type="button"
               aria-pressed={selected === i}
-              onClick={() => change({ selected: i })}
+              onClick={() => change({ selected: i, focus: focus + 1 })}
             >
               <span>{i + 1}</span>
               {sheet.refs[i].topic}

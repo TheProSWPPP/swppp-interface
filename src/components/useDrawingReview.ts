@@ -1,42 +1,85 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { readReview } from "../siteMap";
+import type { CivilStatus } from "./useCivilStatus";
 
 type Review = ReturnType<typeof readReview>;
-type Result = { url: string; data?: Review; failed?: boolean };
-const initial = { page: 0, selected: 0, zoom: 1 };
+type Result = { visit: object; data?: Review; failed?: boolean };
+const initial = { page: 0, selected: 0, zoom: 1, grouped: false, focus: 0 };
 
-// The panel survives the switch between the inline view and the modal. Never
-// reuse another order's data or an older version of the review.
-export function useDrawingReview(url: string | undefined, visible: boolean) {
+// Keep a single version in memory. An inline/modal switch shares the visit.
+// Returning from Aerial or Topo requires a fresh status check before reuse.
+export function useDrawingReview(civil: CivilStatus | undefined, visible: boolean) {
+  const url = civil?.url,
+    path = civil?.path,
+    refresh = civil?.refresh;
+  const [attempt, setAttempt] = useState(0);
+  const visit = useMemo(() => ({ url, visible, attempt }), [url, visible, attempt]);
+  const source = useMemo(() => ({ url }), [url]);
+  const cache = useRef<{ source: object; data: Review } | null>(null);
   const [result, setResult] = useState<Result>();
-  const [session, setSession] = useState({ url, ...initial });
-  const current = result?.url === url ? result : undefined;
-  const position = session.url === url ? session : initial;
+  const [session, setSession] = useState({ source, ...initial });
+  const position = session.source === source ? session : initial;
+  const pan = useRef<{
+    source: object;
+    page: number;
+    zoom: number;
+    focus: number;
+    x: number;
+    y: number;
+  } | null>(null);
+  const current = result?.visit === visit ? result : undefined;
   useEffect(() => {
-    if (!visible || !url || current) return;
+    if (cache.current?.source !== source) cache.current = null;
+    if (!visible || !url || !path) return;
+    let disposed = false;
     const controller = new AbortController();
-    async function read(path: string) {
+    const deadline = setTimeout(() => controller.abort(), 20000);
+    async function load(versioned: string, statusPath: string) {
+      const options: RequestInit = { cache: "no-store", signal: controller.signal };
       try {
-        const response = await fetch(path, {
-          cache: "no-store",
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20000)]),
-        });
-        if (!response.ok) throw Error();
+        const cached = cache.current;
+        if (cached?.source === source) {
+          const response = await fetch(statusPath, options);
+          const status = response.status === 200 ? await response.json() : undefined;
+          if (disposed) return;
+          if (status?.state !== "ready" || statusPath + "?version=" + status.version !== versioned) {
+            cache.current = null;
+            refresh?.();
+            throw Error();
+          }
+          setResult({ visit, data: cached.data });
+          return;
+        }
+        const response = await fetch(versioned, options);
+        if (!response.ok) {
+          if (!disposed && [401, 403, 404].includes(response.status)) refresh?.();
+          throw Error();
+        }
         const data = readReview(await response.text());
-        if (!controller.signal.aborted) setResult({ url: path, data });
+        if (disposed) return;
+        cache.current = { source, data };
+        setResult({ visit, data });
       } catch {
-        if (!controller.signal.aborted) setResult({ url: path, failed: true });
+        if (!disposed) setResult({ visit, failed: true });
+      } finally {
+        clearTimeout(deadline);
       }
     }
-    void read(url);
-    return () => controller.abort();
-  }, [url, visible, current]);
+    void load(url, path);
+    return () => {
+      disposed = true;
+      clearTimeout(deadline);
+      controller.abort();
+    };
+  }, [source, visit, visible, url, path, refresh]);
   return {
     url,
+    source,
+    pan,
     data: current?.data,
     failed: current?.failed,
-    retry: () => setResult(undefined),
+    retry: () => setAttempt((n) => n + 1),
     ...position,
-    change: (patch: Partial<typeof initial>) => setSession({ url, ...position, ...patch }),
+    change: (patch: Partial<typeof initial>) => setSession({ ...position, source, ...patch }),
   };
 }

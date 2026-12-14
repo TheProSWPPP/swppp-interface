@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Project } from "./data";
+import { reviewKey } from "./components/useCivilStatus";
 import ProjectMap from "./components/ProjectMap";
 import { OrderMapLink } from "./components/OrderFieldControl";
 import {
@@ -9,6 +10,7 @@ import {
   parcelSource,
   parcelImage,
   countyConflict,
+  outsideState,
   pinGroups,
   parcelQuery,
   siteContext,
@@ -111,7 +113,11 @@ describe("read-only site map", () => {
     ];
     expect(
       readReview('<script type="application/json" id="data">' + JSON.stringify({ maps }) + "</script>"),
-    ).toEqual({ maps: [sheet], hasTerrain: false });
+    ).toEqual({
+      maps: [sheet],
+      hasTerrain: false,
+      warnings: ["Some drawing references could not be displayed. Check the original PDF."],
+    });
     expect(() => readReview("<script>bad()</script>")).toThrow();
   });
 
@@ -181,5 +187,84 @@ describe("read-only site map", () => {
       }
     }
     expect(refs[0].pin).toEqual([0, 0]);
+  });
+
+  it("includes SWPPP and BMP sheets regardless of the index naming convention", () => {
+    const sheetIndex = [
+      { page: 2, kind: "swppp" },
+      { page: 3, title: "BMPs" },
+      { page: 4, title: "Storm Water Notes" },
+      { page: 5, title: "SWPPP" },
+      { page: 6, title: "Cover" },
+    ];
+    expect(siteContext({ ...project, planAnalysisRaw: { sheetIndex } }).sheets.map((s) => s.page)).toEqual([
+      2, 3, 4, 5,
+    ]);
+  });
+  it("compares supported street names, ranges and numbers without flagging common aliases", () => {
+    const compare = (saved: string, address: string, quote = address) =>
+      siteContext({
+        ...project,
+        projectAddress: saved,
+        planAnalysisRaw: {
+          siteAddress: address,
+          evidence: { siteAddress: { verified: "text", page: 1, quote } },
+        },
+      }).conflict;
+    expect(compare("0100 North Oak Street", "100 N. Oak St")).toBeNull();
+    expect(compare("100 Main St", "100 Oak St", "100 Oak St")).toBeTruthy();
+    expect(compare("120-124 Main St", "200 Main St")).toBeTruthy();
+    expect(compare("120A Main St", "120B Main St")).toBeTruthy();
+    expect(compare("100 Main St", "100 Oak St", "100 Main St")).toBeNull();
+  });
+  it("labels inferred pins and withholds mismatched parcel sources", () => {
+    expect(
+      siteContext({
+        ...project,
+        environmentLookupNotes: {},
+        environmentLookupStatus: { coordinates: "inferred" },
+      }).approximate,
+    ).toBe(true);
+    expect(countyConflict({ ...project, countyFips: "6037" })).toBe("California");
+    expect(outsideState({ ...project, state: "Florida" }, [30.27, -97.74])).toBe(true);
+    expect(outsideState({ ...project, state: "TX" }, [30.27, -97.74])).toBe(false);
+    expect(parcelSource({ ...project, county: " Fayette " }, [38.02, -84.5])?.label).toContain("Fayette");
+  });
+  it("bounds map image size without stretching the image", () => {
+    const tx = parcelSource({ ...project, state: "Texas" }, [30.27, -97.74])!;
+    expect(new URL(parcelImage(tx, [1, 2, 3, 4], 8192, 4096)).searchParams.get("size")).toBe("4096,2048");
+    expect(() => parcelImage(tx, [1, 2, 3, 4], 0, 10)).toThrow();
+  });
+  it("retains OCR limitations and page counts even when there are no preview pins", () => {
+    const html =
+      '<script type="application/json" id="data">' +
+      JSON.stringify({ maps: [], pages: 80, warnings: ["OCR incomplete", null, {}] }) +
+      "</script>";
+    expect(readReview(html)).toMatchObject({ maps: [], pages: 80, warnings: ["OCR incomplete"] });
+  });
+  it("invalidates review data for every source or compared field change", () => {
+    for (const key of [
+      "id",
+      "civilDrawingsLink",
+      "folderLink",
+      "projectAddress",
+      "projectName",
+      "sequenceActivities",
+      "projectDescription",
+      "landDisturbanceArea",
+    ]) {
+      expect(reviewKey({ ...project, [key]: "changed" })).not.toBe(reviewKey(project));
+    }
+    expect(reviewKey({ ...project, email: "changed" })).toBe(reviewKey(project));
+  });
+  it("resolves pin groups from the current sheet scale", () => {
+    const refs = [0.5, 0.56, 0.65].map((x) => ({
+      pin: [x, 0.5] as [number, number],
+      topic: "Inlet",
+      image: "",
+      label: "",
+    }));
+    expect(pinGroups(refs, 400, 300)[0].ids).toEqual([0, 1]);
+    expect(pinGroups(refs, 1200, 900)[0].ids).toEqual([0]);
   });
 });

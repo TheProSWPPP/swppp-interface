@@ -179,9 +179,12 @@
     .refs [data-flag="true"] {
       border-left: 3px solid #dd7323;
     }
+    .sheet-tools { display:flex; gap:6px; align-items:center; margin:10px 0 }
+    .sheet-tools button { width:auto; min-width:44px; min-height:44px; text-align:center }
+    .sheet-frame { overflow:auto; max-height:60vh; overscroll-behavior:contain }
     #sheet {
       position: relative;
-      margin: 10px 0;
+      margin-inline:auto;
       background: white;
     }
     #sheet img {
@@ -189,21 +192,30 @@
       width: 100%;
     }
     #sheet button {
-      background: #136383;
-      color: white;
       transform: translate(-50%, -50%);
-      border: 2px solid white;
       padding: 0;
       position: absolute;
-      text-align: center;
-      border-radius: 50%;
-      box-shadow: 0 1px 5px #0f263b55;
-      height: 26px;
-      width: 26px;
+      border: 0;
+      background: transparent;
+      height: 44px;
+      width: 44px;
     }
-    #sheet button[aria-pressed="true"] {
-      background: #b75717;
-      z-index: 3;
+    #sheet button span {
+      display: grid;
+      place-items: center;
+      background: #136383;
+      color: white;
+      margin: auto;
+      height: 28px;
+      width: max-content;
+      min-width: 28px;
+      border: 2px solid white;
+      font: bold 13px system-ui;
+      border-radius: 20px;
+      box-shadow: 0 1px 5px #0f263b55;
+    }
+    #sheet button[aria-pressed="true"] span, #sheet button:hover span {
+      background: #9e3f11;
     }
     canvas {
       width: 100%;
@@ -409,7 +421,7 @@
         add(
           side,
           "p",
-          "No readable water or access labels found. Check the original plans.",
+          "No labels available in this preview. Check the original PDF.",
         );
         return;
       }
@@ -422,35 +434,80 @@
             select.length,
           ),
         );
-      const sheet = add(side, "div");
+      const tools = add(side, "div", null, "sheet-tools");
+      const frame = add(side, "div", null, "sheet-frame");
+      frame.tabIndex = 0;
+      frame.setAttribute("role", "region");
+      frame.setAttribute("aria-label", "Drawing sheet");
+      const sheet = add(frame, "div");
       sheet.id = "sheet";
-      add(
-        side,
-        "p",
-        "Pins mark the printed labels. A legend can describe a symbol used elsewhere. Check actual positions on the sheet.",
-      );
+      add(side, "p", "Preview of up to six pages with one example per label type on each page. Pins mark printed labels. Select a stack repeatedly to cycle through nearby labels. Check locations on the original drawing.");
       function show() {
+        observer?.disconnect();
         const m = data.maps[select.selectedIndex];
         sheet.replaceChildren();
+        tools.replaceChildren();
         fields.replaceChildren();
         const img = add(sheet, "img");
-        img.src = m.image;
         img.alt = "Plan overview";
         const list = add(fields, "div", null, "refs");
-        function choose(j) {
-          mark(sheet, j);
-          mark(list, j);
-          cite(m.refs[j]);
+        let selected = 0, zoom = 1, groups = [];
+        const minus = button(tools, "−", () => scale(zoom - 1));
+        minus.setAttribute("aria-label", "Zoom out drawing");
+        const amount = add(tools, "span");
+        const plus = button(tools, "+", () => scale(zoom + 1));
+        plus.setAttribute("aria-label", "Zoom in drawing");
+        button(tools, "Fit drawing", () => scale(1));
+        function highlight() {
+          mark(sheet, groups.findIndex(g => g.ids.includes(selected)));
+          mark(list, selected);
         }
-        m.refs.forEach((r, j) => {
-          const n = j + 1,
-            pin = button(sheet, n, () => choose(j));
-          pin.title = r.topic;
-          pin.style.left = r.pin[0] * 100 + "%";
-          pin.style.top = r.pin[1] * 100 + "%";
-          button(list, n + " · " + r.topic, () => choose(j));
-        });
+        function center() {
+          const [x,y] = m.refs[selected].pin;
+          frame.scrollLeft = x * sheet.clientWidth - frame.clientWidth / 2;
+          frame.scrollTop = y * sheet.clientHeight - frame.clientHeight / 2;
+        }
+        function choose(j) {
+          selected = j;
+          highlight();
+          cite(m.refs[j]);
+          center();
+        }
+        function scale(n) {
+          zoom = n;
+          minus.disabled = zoom <= 1;
+          plus.disabled = zoom >= 4;
+          amount.textContent = zoom * 100 + "%";
+          if (!img.naturalWidth || !frame.clientWidth) return;
+          const fit = Math.min(frame.clientWidth, parseFloat(getComputedStyle(frame).maxHeight) * img.naturalWidth / img.naturalHeight);
+          sheet.style.width = Math.floor(fit * zoom) + "px";
+          const w = sheet.clientWidth, h = sheet.clientHeight;
+          sheet.querySelectorAll("button").forEach(pin => pin.remove());
+          groups = [];
+          const place = (v, size) => Math.max(23, Math.min(size - 23, v * size));
+          m.refs.forEach((r,j) => {
+            const x = place(r.pin[0], w), y = place(r.pin[1], h);
+            const group = groups.find(g => Math.abs(g.x - x) < 52 && Math.abs(g.y - y) < 52);
+            if (group) group.ids.push(j);
+            else groups.push({x,y,ids:[j]});
+          });
+          for (const {x,y,ids} of groups) {
+            const pin = button(sheet, null, () => choose(ids[(ids.indexOf(selected)+1) % ids.length]));
+            add(pin, "span", ids.length > 1 ? "×" + ids.length : ids[0] + 1);
+            pin.title = ids.map(j => (j+1) + " · " + m.refs[j].topic).join(", ");
+            pin.setAttribute("aria-label", pin.title);
+            pin.style.left = x + "px";
+            pin.style.top = y + "px";
+          }
+          highlight();
+          center();
+        }
+        m.refs.forEach((r,j) => button(list, (j+1) + " · " + r.topic, () => choose(j)));
         choose(0);
+        observer = new ResizeObserver(() => scale(zoom));
+        observer.observe(frame);
+        img.onload = () => scale(zoom);
+        img.src = m.image;
       }
       select.onchange = show;
       show();
@@ -683,7 +740,13 @@
     }
     const nav = $("nav");
     const tabs = ["Order audit", "Stormwater"];
-    if (data.surface?.points?.length >= 3 && data.surface?.tri?.length) tabs.push("3D terrain");
+    const points = data.surface?.points, tri = data.surface?.tri;
+    if (Array.isArray(points) && points.length >= 3 && Array.isArray(tri) && tri.length &&
+        tri.every(face => Array.isArray(face) && face.length === 3 && new Set(face).size === 3 &&
+          face.every(i => Number.isInteger(i) && i >= 0 && Array.isArray(points[i]) &&
+            points[i].length >= 3 && points[i].slice(0,3).every(Number.isFinite)))) {
+      tabs.push("3D terrain");
+    }
     tabs.forEach((txt, i) =>
       button(nav, txt, () => {
         observer?.disconnect();

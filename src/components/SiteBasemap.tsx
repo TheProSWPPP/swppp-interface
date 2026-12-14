@@ -33,7 +33,9 @@ export default function SiteBasemap({ site, view, aerial, water, parcels, expand
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const [lat, lon] = site;
-  const [retry, setRetry] = useState(0);
+  const [retryBase, setRetryBase] = useState(0);
+  const [retryWater, setRetryWater] = useState(0);
+  const [retryParcels, setRetryParcels] = useState(0);
   const [baseState, setBaseState] = useState("Loading map…");
   const [waterError, setWaterError] = useState(false);
   const [parcelState, setParcelState] = useState("");
@@ -101,19 +103,27 @@ export default function SiteBasemap({ site, view, aerial, water, parcels, expand
       layer.off();
       layer.remove();
     };
-  }, [lat, lon, expanded, view, aerial, retry]);
+  }, [lat, lon, expanded, view, aerial, retryBase]);
 
   useEffect(() => {
     setWaterError(false);
     if (!water) return;
     const layer = tiles("USGSHydroCached").setZIndex(4);
-    layer.on("tileerror", () => setWaterError(true));
+    let failed = false;
+    layer.on("loading", () => {
+      failed = false;
+    });
+    layer.on("tileerror", () => {
+      failed = true;
+      setWaterError(true);
+    });
+    layer.on("load", () => setWaterError(failed));
     layer.addTo(map.current!);
     return () => {
       layer.off();
       layer.remove();
     };
-  }, [lat, lon, expanded, view, water, retry]);
+  }, [lat, lon, expanded, view, water, retryWater]);
 
   useEffect(() => {
     if (!parcels) return;
@@ -144,21 +154,29 @@ export default function SiteBasemap({ site, view, aerial, water, parcels, expand
         setParcelState("Zoom in for parcel lines.");
         return;
       }
+      const size = instance.getSize();
+      if (size.x <= 0 || size.y <= 0) return;
       const bounds = instance.getBounds();
       const controller = new AbortController();
       request = controller;
       setParcelState("Loading parcels…");
       timer = setTimeout(async () => {
+        const timeout = setTimeout(() => {
+          if (!controller.signal.aborted) {
+            controller.abort();
+            setParcelState("Parcel lines unavailable.");
+          }
+        }, 22000);
         try {
           const options: RequestInit = {
-            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(22000)]),
+            signal: controller.signal,
             credentials: "omit",
             referrerPolicy: "no-referrer",
           };
           if (source.format === "image") {
             const sw = L.CRS.EPSG3857.project(bounds.getSouthWest());
             const ne = L.CRS.EPSG3857.project(bounds.getNorthEast());
-            const size = instance.getSize();
+
             const response = await fetch(
               parcelImage(source, [sw.x, sw.y, ne.x, ne.y], size.x, size.y),
               options,
@@ -191,13 +209,19 @@ export default function SiteBasemap({ site, view, aerial, water, parcels, expand
             data.exceededTransferLimit ||
             data.properties?.exceededTransferLimit
           ) {
-            setParcelState("Zoom in for parcel lines.");
+            setParcelState(
+              instance.getZoom() >= 19
+                ? "Too many parcels here. Check the local parcel source."
+                : "Zoom in for parcel lines.",
+            );
             return;
           }
           outlines.addData(data);
           setParcelState(data.features.length ? "" : "No parcel data here.");
         } catch {
           if (!controller.signal.aborted) setParcelState("Parcel lines unavailable.");
+        } finally {
+          clearTimeout(timeout);
         }
       }, 180);
     }
@@ -210,7 +234,7 @@ export default function SiteBasemap({ site, view, aerial, water, parcels, expand
       clear();
       outlines.remove();
     };
-  }, [lat, lon, expanded, view, parcels, retry]);
+  }, [lat, lon, expanded, view, parcels, retryParcels]);
 
   const message = [baseState, water && waterError && "Water layer unavailable.", parcels && parcelState]
     .filter(Boolean)
@@ -258,7 +282,14 @@ export default function SiteBasemap({ site, view, aerial, water, parcels, expand
             </button>
           )}
           {/unavailable|longer/.test(message) && (
-            <button type="button" onClick={() => setRetry((n) => n + 1)}>
+            <button
+              type="button"
+              onClick={() => {
+                if (/unavailable|longer/.test(baseState)) setRetryBase((n) => n + 1);
+                if (water && waterError) setRetryWater((n) => n + 1);
+                if (parcels && parcelState.includes("unavailable")) setRetryParcels((n) => n + 1);
+              }}
+            >
               Retry
             </button>
           )}
