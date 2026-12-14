@@ -23,7 +23,7 @@ import { useState, useEffect, useRef } from "react";
 import type { Project } from "../data";
 import { isOrderOptionSelected } from "../orderOptions";
 import { finishBeforeStart, formatDueDate } from "../documentQueue";
-import { OrderLookupWarnings } from './OrderReviewStatus';
+import EnvironmentWorkspace from './EnvironmentWorkspace';
 import {
   getOrderEnvironmentReview,
   recordedAreaText,
@@ -54,7 +54,6 @@ import {
   CheckCircle2,
   FileText,
   ExternalLink,
-  Map,
   Loader2,
   Calendar,
   AlertTriangle,
@@ -301,14 +300,6 @@ export default function ProjectDetail({
   const environmentalSaveHint = (field: keyof Project) =>
     newVersion && savedToast && savedEnvironmental.id === project.id && Object.hasOwn(savedEnvironmental, field) && savedEnvironmental[field] === formData[field]
       ? <p className="order-env-saved" role="status">Saved to order</p> : null;
-  const environmentalFieldNote = (field: keyof Project) => {
-    const check = review?.checks.find(item => item.field === field);
-    if (!check || check.resolved) return null;
-    const status = formData.environmentLookupStatus?.[check.key];
-    const warning = status !== undefined && !check.successful;
-    return <p role="note" aria-label={warning ? "Lookup review · " + check.name : undefined}
-      className="text-xs leading-relaxed text-amber-800">{check.detail}</p>;
-  };
   const planInSummary = folderState === "ready" && !isIntakeOrder(formData) &&
     documentTargets.includes("SWPPP") && !folderKeys.has("swppp") && !currentResults?.swppp;
   const generationNote = preparationNote(
@@ -1321,352 +1312,7 @@ export default function ProjectDetail({
             </div>
           </section>
 
-          {/* Location & Environmental */}
-          <section id="order-environment" aria-labelledby="order-environment-heading" tabIndex={-1} className="order-sheet bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
-            <h4 id="order-environment-heading" className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-6 flex items-center gap-2">
-              <Map className="h-4 w-4" /> Location & Environmental
-            </h4>
-            <OrderLookupWarnings review={review} />
-            {!isApproved && sitePoint(formData.latitude,formData.longitude) && (!formData.city || !formData.county) && (
-              <div className="mb-4 text-sm text-slate-600">
-                {suggestion ? <button className="font-semibold text-brand-700" onClick={() => {
-                  if (!currentForm.current.county && suggestion.county) handleChange("county", suggestion.county);
-                  if (!currentForm.current.city && suggestion.city) handleChange("city", suggestion.city);
-                  setSuggestion(null);
-                }}>Use suggested location · {[suggestion.city, suggestion.county && suggestion.county + " County"].filter(Boolean).join(", ")}</button>
-                : <button type="button" className="font-semibold text-brand-700" onClick={suggestLocation}>Suggest missing city or county</button>}
-                <p role="status">{geoMessage}</p>
-              </div>
-            )}
-            <div className="order-field-grid grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-8">
-              <div id="order-field-coordinates" tabIndex={-1} className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-sm font-medium text-slate-700">
-                    Coordinates
-                    {(formData.aiFilledFields?.includes("latitude") || formData.aiFilledFields?.includes("longitude")) && (
-                      <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-violet-600 bg-violet-50 border border-violet-200 rounded px-1 py-0.5 ml-1.5 align-middle leading-none">
-                        <Sparkles className="h-2.5 w-2.5" />AI Civil Drawings
-                      </span>
-                    )}
-                  </label>
-                  <OrderMapLink latitude={formData.latitude} longitude={formData.longitude} />
-                </div>
-                <div className="order-coordinate-pair flex gap-2">
-                  {newVersion && <label htmlFor="order-input-latitude">Latitude</label>}
-                  <OrderFieldControl
-                    id="order-input-latitude"
-                    aria-label="Latitude"
-                    type="text"
-                    value={formData.latitude || ""}
-                    onChange={(e) => handleChange("latitude", e.target.value)}
-                    onBlur={saveOnBlur}
-                    className="flex-1 text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
-                    placeholder="Lat"
-                    disabled={isApproved}
-                  />
-                  {newVersion && <label htmlFor="order-input-longitude">Longitude</label>}
-                  <OrderFieldControl
-                    id="order-input-longitude"
-                    aria-label="Longitude"
-                    type="text"
-                    value={formData.longitude || ""}
-                    onChange={(e) => handleChange("longitude", e.target.value)}
-                    onBlur={saveOnBlur}
-                    className="flex-1 text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
-                    placeholder="Long"
-                    disabled={isApproved}
-                  />
-                </div>
-                  {environmentalSaveHint("latitude") || environmentalSaveHint("longitude")}
-              </div>
 
-              <div className="space-y-3">
-                <label htmlFor="order-input-state" className="text-sm font-medium text-slate-700">
-                  State (full name)
-                </label>
-                <OrderFieldControl
-                  id="order-input-state"
-                  type="text"
-                  value={formData.state || ""}
-                  onChange={(e) => handleChange("state", e.target.value)}
-                  onBlur={saveOnBlur}
-                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
-                  placeholder="e.g., Arkansas, Texas, Florida"
-                  disabled={isApproved}
-                />
-              </div>
-
-              <div id="order-field-county" tabIndex={-1} className="space-y-3">
-                <label htmlFor="order-input-county" className="text-sm font-medium text-slate-700">
-                  County
-                </label>
-                <OrderFieldControl
-                  id="order-input-county"
-                  type="text"
-                  value={formData.county || ""}
-                  onChange={(e) => handleChange("county", e.target.value)}
-                  onBlur={saveOnBlur}
-                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
-                  disabled={isApproved}
-                />
-                  {environmentalSaveHint("county")}
-              </div>
-
-              <div className="space-y-3">
-                <label htmlFor="order-input-city" className="text-sm font-medium text-slate-700">
-                  City
-                </label>
-                <OrderFieldControl
-                  id="order-input-city"
-                  type="text"
-                  value={formData.city || ""}
-                  onChange={(e) => handleChange("city", e.target.value)}
-                  onBlur={saveOnBlur}
-                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
-                  placeholder="e.g., Chalmette"
-                  disabled={isApproved}
-                />
-              </div>
-
-              {getTemplateName(
-                project.stateTemplateId || project.stateTemplateName,
-              )?.includes("Texas") && (
-                <div className="space-y-2">
-                  <label htmlFor="order-input-tceqSegment" className="text-sm font-medium text-slate-700">
-                    TCEQ Segment
-                  </label>
-                  <OrderFieldControl
-                    id="order-input-tceqSegment"
-                    type="text"
-                    value={formData.tceqSegment || ""}
-                    onChange={(e) =>
-                      handleChange("tceqSegment", e.target.value)
-                    }
-                    onBlur={saveOnBlur}
-                    className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
-                    disabled={isApproved}
-                  />
-                </div>
-              )}
-
-              <div id="order-field-ms4" tabIndex={-1} className="space-y-2">
-                <label htmlFor="order-input-ms4Operator" className="text-sm font-medium text-slate-700">
-                  MS4 Operator
-                </label>
-                <OrderFieldControl
-                  id="order-input-ms4Operator"
-                  type="text"
-                  value={documentValue(formData.ms4Operator || "")}
-                  onChange={(e) => handleChange("ms4Operator", e.target.value)}
-                  onBlur={saveOnBlur}
-                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
-                  disabled={isApproved}
-                />
-                  {environmentalSaveHint("ms4Operator")}
-                  {environmentalFieldNote("ms4Operator")}
-              </div>
-
-              <div id="order-field-waterway" tabIndex={-1} className="md:col-span-2 space-y-2">
-                <div className="flex items-center justify-between">
-                  <label htmlFor="order-input-waterway" className="text-sm font-medium text-slate-700">
-                    Contributing Waterbodies<AiBadge field="waterway" />
-                  </label>
-                  <a
-                    href={formatWaterwayUrl(formData.projectAddress || "")}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs text-brand-600 hover:text-brand-800 flex items-center hover:underline"
-                  >
-                    View Source <ExternalLink className="h-3 w-3 ml-1" />
-                  </a>
-                </div>
-                <OrderFieldControl
-                  id="order-input-waterway"
-                  type="text"
-                  value={documentValue(formData.waterway || "")}
-                  onChange={(e) => handleChange("waterway", e.target.value)}
-                  onBlur={saveOnBlur}
-                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
-                  disabled={isApproved}
-                />
-                  {environmentalSaveHint("waterway")}
-                  {environmentalFieldNote("waterway")}
-              </div>
-
-              <div className="order-soil-species md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div id="order-field-soil" tabIndex={-1} className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label htmlFor="order-input-soilData" className="text-sm font-medium text-slate-700">
-                      Soil Data<AiBadge field="soilData" />
-                    </label>
-                    <a
-                      href="https://websoilsurvey.nrcs.usda.gov/app/WebSoilSurvey.aspx"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-xs text-brand-600 hover:text-brand-800 flex items-center hover:underline"
-                    >
-                      View Source <ExternalLink className="h-3 w-3 ml-1" />
-                    </a>
-                  </div>
-                  <OrderFieldControl
-                    multiline
-                    id="order-input-soilData"
-                    value={formData.soilData || ""}
-                    onChange={(e) => handleChange("soilData", e.target.value)}
-                    onBlur={saveOnBlur}
-                    className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 min-h-[80px]"
-                    disabled={isApproved}
-                  />
-                  {environmentalSaveHint("soilData")}
-                  {environmentalFieldNote("soilData")}
-                </div>
-
-                <div id="order-field-species" tabIndex={-1} className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <label htmlFor="order-input-endangeredSpecies" className="text-sm font-medium text-slate-700">
-                      Endangered Species<AiBadge field="endangeredSpecies" />
-                    </label>
-                    <a
-                      href={`https://ecos.fws.gov/ecp/report/species-listings-by-current-range-county?fips=${
-                        formData.countyFips || ""
-                      }`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-xs text-brand-600 hover:text-brand-800 flex items-center hover:underline"
-                    >
-                      View Source <ExternalLink className="h-3 w-3 ml-1" />
-                    </a>
-                  </div>
-                  <OrderFieldControl
-                    multiline
-                    id="order-input-endangeredSpecies"
-                    value={documentValue(formData.endangeredSpecies || "")}
-                    onChange={(e) =>
-                      handleChange("endangeredSpecies", e.target.value)
-                    }
-                    onBlur={saveOnBlur}
-                    className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 min-h-[80px]"
-                    disabled={isApproved}
-                  />
-                  {environmentalSaveHint("endangeredSpecies")}
-                  {environmentalFieldNote("endangeredSpecies")}
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* SWPPP Specifics */}
-          <section id="order-swppp" aria-labelledby="order-swppp-heading" tabIndex={-1} className="order-sheet bg-white border border-slate-200 rounded-xl p-6 shadow-sm relative overflow-hidden group/swppp">
-            <div className="order-coming-badge absolute inset-0 bg-slate-50/40 backdrop-blur-[1px] z-10 flex items-center justify-center opacity-0 group-hover/swppp:opacity-100 transition-opacity">
-              <span className="bg-slate-900 text-white text-[10px] font-bold px-2 py-1 rounded uppercase tracking-widest shadow-xl">
-                Coming Soon
-              </span>
-            </div>
-            <div className="order-coming-content opacity-40 pointer-events-none grayscale">
-              <h4 id="order-swppp-heading" className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-6 flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4" /> SWPPP Specifics
-              </h4>
-              <div className="order-field-grid grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-slate-700">
-                    NOI Acknowledgement
-                  </label>
-                  <div className="flex flex-col gap-2">
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="noiType"
-                        checked={formData.noiType === "Large"}
-                        onChange={() => handleChange("noiType", "Large")}
-                        className="text-brand-600 focus:ring-brand-500"
-                        disabled={newVersion || isApproved}
-                      />
-                      <span className="text-sm text-slate-600">
-                        Large Construction Site
-                      </span>
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="noiType"
-                        checked={formData.noiType === "Small"}
-                        onChange={() => handleChange("noiType", "Small")}
-                        className="text-brand-600 focus:ring-brand-500"
-                        disabled={newVersion || isApproved}
-                      />
-                      <span className="text-sm text-slate-600">
-                        Small Construction Site
-                      </span>
-                    </label>
-                  </div>
-                </div>
-
-                <div className="md:col-span-2 space-y-4 pt-4 border-t border-slate-100">
-                  <div className="space-y-2">
-                    <label htmlFor="order-input-swppp-swpppProjectDescription" className="text-sm font-medium text-slate-700">
-                      SWPPP Document Description
-                    </label>
-                    <OrderFieldControl
-                      multiline
-                      id="order-input-swppp-swpppProjectDescription"
-                      value={formData.swpppProjectDescription || ""}
-                      onChange={(e) =>
-                        handleChange("swpppProjectDescription", e.target.value)
-                      }
-                      rows={3}
-                      className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 bg-slate-50/30"
-                      placeholder="This description will appear in the SWPPP document..."
-                      disabled={newVersion || isApproved}
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label htmlFor="order-input-swppp-sequenceActivities" className="text-sm font-medium text-slate-700">
-                      Sequence of Major Activities
-                    </label>
-                    <OrderFieldControl
-                      multiline
-                      id="order-input-swppp-sequenceActivities"
-                      value={formData.sequenceActivities || ""}
-                      onChange={(e) =>
-                        handleChange("sequenceActivities", e.target.value)
-                      }
-                      rows={6}
-                      className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 font-mono bg-slate-50/30"
-                      disabled={newVersion || isApproved}
-                    />
-                  </div>
-                </div>
-
-                <div className="md:col-span-2 space-y-3">
-                  <label className="text-sm font-medium text-slate-700 flex items-center gap-2">
-                    <ClipboardList className="h-4 w-4 text-slate-400" /> Best
-                    Management Practices
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {bmps.map((bmp) => (
-                      <label
-                        key={bmp}
-                        className="flex items-center gap-2 cursor-pointer p-2 rounded hover:bg-slate-50 border border-transparent hover:border-slate-100"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={
-                            formData.bestManagementPractices?.includes(bmp) ||
-                            false
-                          }
-                          onChange={() => toggleBMP(bmp)}
-                          className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                          disabled={true}
-                        />
-                        <span className="text-sm text-slate-600">{bmp}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
         </div>
 
         {/* Sidebar Column */}
@@ -2155,6 +1801,349 @@ export default function ProjectDetail({
             </div>
           </section>
         </div>
+        <EnvironmentWorkspace
+          key={JSON.stringify([project.id,project.latitude,project.longitude,project.projectAddress,project.planAnalysisRaw?.siteAddress,project.state,project.countyFips])}
+          project={project} review={review} reviewUrl={civil.url}
+          location={<>
+            {!isApproved && sitePoint(formData.latitude,formData.longitude) && (!formData.city || !formData.county) && (
+              <div className="mb-4 text-sm text-slate-600">
+                {suggestion ? <button className="font-semibold text-brand-700" onClick={() => {
+                  if (!currentForm.current.county && suggestion.county) handleChange("county", suggestion.county);
+                  if (!currentForm.current.city && suggestion.city) handleChange("city", suggestion.city);
+                  setSuggestion(null);
+                }}>Use suggested location · {[suggestion.city, suggestion.county && suggestion.county + " County"].filter(Boolean).join(", ")}</button>
+                : <button type="button" className="font-semibold text-brand-700" onClick={suggestLocation}>Suggest missing city or county</button>}
+                <p role="status">{geoMessage}</p>
+              </div>
+            )}
+            <div className="order-field-grid grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-8">
+              <div id="order-field-coordinates" tabIndex={-1} className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-sm font-medium text-slate-700">
+                    Coordinates
+                    {(formData.aiFilledFields?.includes("latitude") || formData.aiFilledFields?.includes("longitude")) && (
+                      <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-violet-600 bg-violet-50 border border-violet-200 rounded px-1 py-0.5 ml-1.5 align-middle leading-none">
+                        <Sparkles className="h-2.5 w-2.5" />AI Civil Drawings
+                      </span>
+                    )}
+                  </label>
+                  <OrderMapLink latitude={formData.latitude} longitude={formData.longitude} />
+                </div>
+                <div className="order-coordinate-pair flex gap-2">
+                  {newVersion && <label htmlFor="order-input-latitude">Latitude</label>}
+                  <OrderFieldControl
+                    id="order-input-latitude"
+                    aria-label="Latitude"
+                    type="text"
+                    value={formData.latitude || ""}
+                    onChange={(e) => handleChange("latitude", e.target.value)}
+                    onBlur={saveOnBlur}
+                    className="flex-1 text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
+                    placeholder="Lat"
+                    disabled={isApproved}
+                  />
+                  {newVersion && <label htmlFor="order-input-longitude">Longitude</label>}
+                  <OrderFieldControl
+                    id="order-input-longitude"
+                    aria-label="Longitude"
+                    type="text"
+                    value={formData.longitude || ""}
+                    onChange={(e) => handleChange("longitude", e.target.value)}
+                    onBlur={saveOnBlur}
+                    className="flex-1 text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
+                    placeholder="Long"
+                    disabled={isApproved}
+                  />
+                </div>
+                  {environmentalSaveHint("latitude") || environmentalSaveHint("longitude")}
+              </div>
+
+              <div className="space-y-3">
+                <label htmlFor="order-input-state" className="text-sm font-medium text-slate-700">
+                  State (full name)
+                </label>
+                <OrderFieldControl
+                  id="order-input-state"
+                  type="text"
+                  value={formData.state || ""}
+                  onChange={(e) => handleChange("state", e.target.value)}
+                  onBlur={saveOnBlur}
+                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
+                  placeholder="e.g., Arkansas, Texas, Florida"
+                  disabled={isApproved}
+                />
+              </div>
+
+              <div id="order-field-county" tabIndex={-1} className="space-y-3">
+                <label htmlFor="order-input-county" className="text-sm font-medium text-slate-700">
+                  County
+                </label>
+                <OrderFieldControl
+                  id="order-input-county"
+                  type="text"
+                  value={formData.county || ""}
+                  onChange={(e) => handleChange("county", e.target.value)}
+                  onBlur={saveOnBlur}
+                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
+                  disabled={isApproved}
+                />
+                  {environmentalSaveHint("county")}
+              </div>
+
+              <div className="space-y-3">
+                <label htmlFor="order-input-city" className="text-sm font-medium text-slate-700">
+                  City
+                </label>
+                <OrderFieldControl
+                  id="order-input-city"
+                  type="text"
+                  value={formData.city || ""}
+                  onChange={(e) => handleChange("city", e.target.value)}
+                  onBlur={saveOnBlur}
+                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
+                  placeholder="e.g., Chalmette"
+                  disabled={isApproved}
+                />
+              </div>
+
+              {getTemplateName(
+                project.stateTemplateId || project.stateTemplateName,
+              )?.includes("Texas") && (
+                <div className="space-y-2">
+                  <label htmlFor="order-input-tceqSegment" className="text-sm font-medium text-slate-700">
+                    TCEQ Segment
+                  </label>
+                  <OrderFieldControl
+                    id="order-input-tceqSegment"
+                    type="text"
+                    value={formData.tceqSegment || ""}
+                    onChange={(e) =>
+                      handleChange("tceqSegment", e.target.value)
+                    }
+                    onBlur={saveOnBlur}
+                    className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
+                    disabled={isApproved}
+                  />
+                </div>
+              )}
+
+            </div>
+          </>}
+          ms4={
+              <div id="order-field-ms4" tabIndex={-1} className="space-y-2">
+                <label htmlFor="order-input-ms4Operator" className="text-sm font-medium text-slate-700">
+                  MS4 Operator
+                </label>
+                <OrderFieldControl
+                  id="order-input-ms4Operator"
+                  type="text"
+                  value={documentValue(formData.ms4Operator || "")}
+                  onChange={(e) => handleChange("ms4Operator", e.target.value)}
+                  onBlur={saveOnBlur}
+                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
+                  disabled={isApproved}
+                />
+                  {environmentalSaveHint("ms4Operator")}
+              </div>
+          }
+          waterway={
+              <div id="order-field-waterway" tabIndex={-1} className="md:col-span-2 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label htmlFor="order-input-waterway" className="text-sm font-medium text-slate-700">
+                    Contributing Waterbodies<AiBadge field="waterway" />
+                  </label>
+                  <a
+                    href={formatWaterwayUrl(formData.projectAddress || "")}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs text-brand-600 hover:text-brand-800 flex items-center hover:underline"
+                  >
+                    View Source <ExternalLink className="h-3 w-3 ml-1" />
+                  </a>
+                </div>
+                <OrderFieldControl
+                  id="order-input-waterway"
+                  type="text"
+                  value={documentValue(formData.waterway || "")}
+                  onChange={(e) => handleChange("waterway", e.target.value)}
+                  onBlur={saveOnBlur}
+                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
+                  disabled={isApproved}
+                />
+                  {environmentalSaveHint("waterway")}
+              </div>
+          }
+          soil={
+                <div id="order-field-soil" tabIndex={-1} className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="order-input-soilData" className="text-sm font-medium text-slate-700">
+                      Soil Data<AiBadge field="soilData" />
+                    </label>
+                    <a
+                      href="https://websoilsurvey.nrcs.usda.gov/app/WebSoilSurvey.aspx"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-brand-600 hover:text-brand-800 flex items-center hover:underline"
+                    >
+                      View Source <ExternalLink className="h-3 w-3 ml-1" />
+                    </a>
+                  </div>
+                  <OrderFieldControl
+                    multiline
+                    id="order-input-soilData"
+                    value={formData.soilData || ""}
+                    onChange={(e) => handleChange("soilData", e.target.value)}
+                    onBlur={saveOnBlur}
+                    className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 min-h-[80px]"
+                    disabled={isApproved}
+                  />
+                  {environmentalSaveHint("soilData")}
+                </div>
+          }
+          species={
+                <div id="order-field-species" tabIndex={-1} className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label htmlFor="order-input-endangeredSpecies" className="text-sm font-medium text-slate-700">
+                      Endangered Species<AiBadge field="endangeredSpecies" />
+                    </label>
+                    <a
+                      href={`https://ecos.fws.gov/ecp/report/species-listings-by-current-range-county?fips=${
+                        formData.countyFips || ""
+                      }`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-brand-600 hover:text-brand-800 flex items-center hover:underline"
+                    >
+                      View Source <ExternalLink className="h-3 w-3 ml-1" />
+                    </a>
+                  </div>
+                  <OrderFieldControl
+                    multiline
+                    id="order-input-endangeredSpecies"
+                    value={documentValue(formData.endangeredSpecies || "")}
+                    onChange={(e) =>
+                      handleChange("endangeredSpecies", e.target.value)
+                    }
+                    onBlur={saveOnBlur}
+                    className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 min-h-[80px]"
+                    disabled={isApproved}
+                  />
+                  {environmentalSaveHint("endangeredSpecies")}
+                </div>
+          }
+        />
+          {/* SWPPP Specifics */}
+          <section id="order-swppp" aria-labelledby="order-swppp-heading" tabIndex={-1} className="order-sheet bg-white border border-slate-200 rounded-xl p-6 shadow-sm relative overflow-hidden group/swppp">
+            <div className="order-coming-badge absolute inset-0 bg-slate-50/40 backdrop-blur-[1px] z-10 flex items-center justify-center opacity-0 group-hover/swppp:opacity-100 transition-opacity">
+              <span className="bg-slate-900 text-white text-[10px] font-bold px-2 py-1 rounded uppercase tracking-widest shadow-xl">
+                Coming Soon
+              </span>
+            </div>
+            <div className="order-coming-content opacity-40 pointer-events-none grayscale">
+              <h4 id="order-swppp-heading" className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-6 flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4" /> SWPPP Specifics
+              </h4>
+              <div className="order-field-grid grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="space-y-2">
+                  <label className="text-sm font-medium text-slate-700">
+                    NOI Acknowledgement
+                  </label>
+                  <div className="flex flex-col gap-2">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="noiType"
+                        checked={formData.noiType === "Large"}
+                        onChange={() => handleChange("noiType", "Large")}
+                        className="text-brand-600 focus:ring-brand-500"
+                        disabled={newVersion || isApproved}
+                      />
+                      <span className="text-sm text-slate-600">
+                        Large Construction Site
+                      </span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="noiType"
+                        checked={formData.noiType === "Small"}
+                        onChange={() => handleChange("noiType", "Small")}
+                        className="text-brand-600 focus:ring-brand-500"
+                        disabled={newVersion || isApproved}
+                      />
+                      <span className="text-sm text-slate-600">
+                        Small Construction Site
+                      </span>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="md:col-span-2 space-y-4 pt-4 border-t border-slate-100">
+                  <div className="space-y-2">
+                    <label htmlFor="order-input-swppp-swpppProjectDescription" className="text-sm font-medium text-slate-700">
+                      SWPPP Document Description
+                    </label>
+                    <OrderFieldControl
+                      multiline
+                      id="order-input-swppp-swpppProjectDescription"
+                      value={formData.swpppProjectDescription || ""}
+                      onChange={(e) =>
+                        handleChange("swpppProjectDescription", e.target.value)
+                      }
+                      rows={3}
+                      className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 bg-slate-50/30"
+                      placeholder="This description will appear in the SWPPP document..."
+                      disabled={newVersion || isApproved}
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label htmlFor="order-input-swppp-sequenceActivities" className="text-sm font-medium text-slate-700">
+                      Sequence of Major Activities
+                    </label>
+                    <OrderFieldControl
+                      multiline
+                      id="order-input-swppp-sequenceActivities"
+                      value={formData.sequenceActivities || ""}
+                      onChange={(e) =>
+                        handleChange("sequenceActivities", e.target.value)
+                      }
+                      rows={6}
+                      className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 font-mono bg-slate-50/30"
+                      disabled={newVersion || isApproved}
+                    />
+                  </div>
+                </div>
+
+                <div className="md:col-span-2 space-y-3">
+                  <label className="text-sm font-medium text-slate-700 flex items-center gap-2">
+                    <ClipboardList className="h-4 w-4 text-slate-400" /> Best
+                    Management Practices
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {bmps.map((bmp) => (
+                      <label
+                        key={bmp}
+                        className="flex items-center gap-2 cursor-pointer p-2 rounded hover:bg-slate-50 border border-transparent hover:border-slate-100"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={
+                            formData.bestManagementPractices?.includes(bmp) ||
+                            false
+                          }
+                          onChange={() => toggleBMP(bmp)}
+                          className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                          disabled={true}
+                        />
+                        <span className="text-sm text-slate-600">{bmp}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
       </div>
     </div>
     {previewFileName && (

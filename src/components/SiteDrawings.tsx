@@ -1,7 +1,13 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import { ExternalLink, Layers, Minus, Plus, Scan } from "lucide-react";
 import { pinGroups, type Sheet, type siteContext } from "../siteMap";
 import type { useDrawingReview } from "./useDrawingReview";
+
+const DrawingReader = lazy(() =>
+  import("./DrawingReader").catch(() => ({
+    default: () => <p role="status">PDF viewer unavailable. Refresh to try again.</p>,
+  })),
+);
 
 type Index = ReturnType<typeof siteContext>["sheets"];
 type Review = ReturnType<typeof useDrawingReview>;
@@ -19,8 +25,41 @@ export default function SiteDrawings({
 }) {
   const { url, data, page, failed, retry, change } = review;
   const sheet = data?.maps[page];
+  const [local, setLocal] = useState<File>();
+  const [reading, setReading] = useState<{ url?: string; file?: File; page: number }>();
+  const chooser = useRef<HTMLInputElement>(null);
+  const target = useRef(1);
+  function openSheet(page: number) {
+    if (local) setReading({ file: local, page });
+    else {
+      target.current = page;
+      chooser.current?.click();
+    }
+  }
   return (
     <div className="site-plans">
+      <div className="civil-title">
+        <strong>Civil Drawings</strong>
+        {data?.hasTerrain && url && (
+          <a href={url + "#terrain"} target="_blank" rel="noopener noreferrer">
+            3D terrain ↗
+          </a>
+        )}
+      </div>
+      {!url && !separate && (
+        <p className="plan-coverage">
+          Only the sheet list is saved here. Choose the original PDF to open a page on this device. Nothing is
+          uploaded or saved to the order.
+        </p>
+      )}
+      {((!url && !separate) || (data && !data.hasTerrain)) && (
+        <p className="plan-coverage">
+          <b>3D terrain unavailable</b> ·{" "}
+          {data
+            ? "This review has no usable grading surface."
+            : "No terrain review is attached. Terrain needs linked elevations and a drawing scale."}
+        </p>
+      )}
       <div className="plan-heading">
         {sheet && data && (
           <select
@@ -45,8 +84,7 @@ export default function SiteDrawings({
         )}
         {url && (
           <a href={url} target="_blank" rel="noopener noreferrer">
-            {data?.hasTerrain ? "Open civil review and terrain" : "Open civil review"}{" "}
-            <ExternalLink size={14} />
+            Open civil review <ExternalLink size={14} />
           </a>
         )}
       </div>
@@ -62,6 +100,15 @@ export default function SiteDrawings({
         ) : (
           <p role="status">Loading drawings…</p>
         ))}
+      {data && url && (
+        <button
+          type="button"
+          className="reader-open"
+          onClick={() => setReading({ url, page: sheet?.page || 1 })}
+        >
+          Browse full PDF{data.pages ? " · " + data.pages + " pages" : ""}
+        </button>
+      )}
       {data && (
         <div className="plan-coverage">
           {sheet ? (
@@ -83,23 +130,55 @@ export default function SiteDrawings({
       {sheets.length > 0 && (
         <details className="site-history" key={String(separate)} open={!separate}>
           <summary>
-            Recorded sheet index{recorded ? " · " + recorded : ""} · {sheets.length}
+            Saved sheet list{recorded ? " · " + recorded : ""} · {sheets.length}
           </summary>
           <p>
             Page numbers refer to the original PDF used for the recorded analysis.
             {separate && " This may be a different revision. Check the source before using these pages."}
           </p>
+          <input
+            ref={chooser}
+            hidden
+            type="file"
+            accept="application/pdf,.pdf"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) {
+                setLocal(file);
+                setReading({ file, page: target.current });
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="reader-open"
+            onClick={() => {
+              target.current = 1;
+              chooser.current?.click();
+            }}
+          >
+            {local ? "Choose another PDF" : "Choose original PDF"}
+          </button>
+          {local && <p>Local file · {local.name}. Confirm this is the same revision.</p>}
           <ul>
             {sheets.map((row, i) => (
               <li key={i}>
-                <b>
-                  {row.sheet || "Sheet"} · p. {row.page}
-                </b>{" "}
-                {row.title}
+                <button type="button" onClick={() => openSheet(row.page)}>
+                  <b>
+                    {row.sheet || "Sheet"} · p. {row.page}
+                  </b>{" "}
+                  {row.title}
+                </button>
               </li>
             ))}
           </ul>
         </details>
+      )}
+      {reading && (reading.file || reading.url === url) && (
+        <Suspense fallback={<p>Opening PDF…</p>}>
+          <DrawingReader source={reading} onClose={() => setReading(undefined)} />
+        </Suspense>
       )}
     </div>
   );

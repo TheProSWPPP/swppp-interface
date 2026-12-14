@@ -12,6 +12,7 @@ type Props = {
   water: boolean;
   parcels?: ParcelSource;
   expanded: boolean;
+  onMap?: (map: L.Map | null) => void;
 };
 
 function tiles(service: string) {
@@ -29,7 +30,7 @@ function tiles(service: string) {
   );
 }
 
-export default function SiteBasemap({ site, view, aerial, water, parcels, expanded }: Props) {
+export default function SiteBasemap({ site, view, aerial, water, parcels, expanded, onMap }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map | null>(null);
   const [lat, lon] = site;
@@ -74,12 +75,14 @@ export default function SiteBasemap({ site, view, aerial, water, parcels, expand
     });
     const observer = new ResizeObserver(() => instance.invalidateSize({ pan: true, animate: false }));
     observer.observe(node);
+    onMap?.(instance);
     return () => {
       observer.disconnect();
+      onMap?.(null);
       instance.remove();
       map.current = null;
     };
-  }, [lat, lon, expanded, view]);
+  }, [lat, lon, expanded, view, onMap]);
 
   useEffect(() => {
     const instance = map.current!;

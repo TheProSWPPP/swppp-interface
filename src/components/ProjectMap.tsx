@@ -193,7 +193,7 @@ function MapPanel({ project, site, civil }: Props & { site: SitePoint | null }) 
           </button>
         </div>
         {drawing ? (
-          <SiteDrawings review={review} sheets={sheets} recorded={recorded} separate={separate} />
+          <SiteDrawings key={civil?.url||"history"} review={review} sheets={sheets} recorded={recorded} separate={separate} />
         ) : (
           site && (
             <>

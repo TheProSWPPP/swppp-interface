@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pymupdf as pdf
 from audit import audit, lines
+from boundary import outline
 from surfaces import terrain
 
 WATER = {
@@ -184,6 +185,10 @@ def analyze(order, doc):
         checks.append({"field": field, "value": value, "items": items})
     maps = water(doc, rows)
     try:
+        boundary = outline(doc)
+    except Exception:
+        boundary = None  # optional, never infer an outline from the page frame
+    try:
         surface = model(doc, rows)
     except Exception:  # noqa: BLE001 - optional layer failures must leave the audit usable
         warnings.append(
@@ -195,6 +200,7 @@ def analyze(order, doc):
         "pages": len(doc),
         "checks": checks,
         "maps": maps,
+        "boundary": boundary,
         "surface": surface,
         "warnings": warnings,
     }

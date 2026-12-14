@@ -1,4 +1,5 @@
 import { ensureCivilReviews } from "./lib/civilReviewStorage.js";
+import { registerSiteResearch } from "./lib/siteResearch.js";
 import { registerCivilReview } from "./lib/civilReview.js";
 import {generationPayload} from './lib/documentValues.js';
 import {ensureContactLookups,registerImportContactLookup,lookupMessages} from './lib/importContactLookup.js';
@@ -5488,6 +5489,8 @@ const civilReview = registerCivilReview(app, {
     downloadPdf: dropboxBridgeClient.downloadPdf,
   },
 });
+
+registerSiteResearch(app, process.env.DATABASE_URL ? pool : null, { automatic: Boolean(civilReview) });
 
 app.get("/api/projects", async (req, res) => {
   const listOnly = req.query.view === "list";

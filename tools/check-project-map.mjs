@@ -130,7 +130,7 @@ try {
     assert.equal(await panel.locator(".site-paper").count(), 0);
     assert(!(await panel.innerText()).includes("Earlier revision"));
     await panel.getByText("OCR limited").waitFor();
-    await panel.getByText("Recorded sheet index", { exact: false }).click();
+    await panel.getByText("Saved sheet list", { exact: false }).click();
     await panel.getByText("Earlier revision", { exact: false }).waitFor();
     assert.deepEqual(errors, []);
     console.log("Map checks passed at", width);

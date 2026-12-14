@@ -42,3 +42,11 @@ node_modules/.bin/vitest run lib/__tests__/civilReview{,Storage}.test.js
 (cd tools/civil-review && PYTHONPATH=vendor python3 -m unittest -v)
 node tools/civil-review/smoke.js
 ```
+
+## Civil drawings and environmental screening
+
+The drawing viewer reads a private PDF only for the current completed review. It checks the stored file hash and review identity before serving the PDF. For an older order, **Choose original PDF** opens a local file in the browser. Confirm the revision before relying on its page numbers. Text highlights locate searchable labels only. Choosing a local file does not run OCR, generate terrain or attach the file to the order.
+
+The site limits overlay requires one closed vector path on an explicitly named project boundary or limits of disturbance layer, a supported WGS84 GeoPDF viewport with four consistent corners and a nearby order pin. Ambiguous or unreferenced drawings have no boundary overlay. Check limits against the survey.
+
+Newly enrolled orders with usable coordinates get a read-only public GIS check in the background. Results are cached in memory for up to six hours. Opening the environmental panel can retrieve a fresh check for any order after a cache miss or restart. The app supplies coordinates to the public layers and may look up a conflicting drawing address through municipal or Census geocoding. The saved order is unchanged. An empty result at a pin does not establish site-wide conditions or rule out a hazard. Operators, boundaries and applicability require independent confirmation.

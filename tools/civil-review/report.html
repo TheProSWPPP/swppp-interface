@@ -758,6 +758,6 @@
         [order, water, terrain][i]();
       }),
     );
-    nav.firstChild.click();
+    (location.hash === "#terrain" && tabs.length === 3 ? nav.lastChild : nav.firstChild).click();
   </script>
 </html>

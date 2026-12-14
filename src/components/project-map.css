@@ -121,3 +121,10 @@ body:has(.project-map dialog[open]) {overflow:hidden}
   .project-map dialog[open] {animation:open-site .22s var(--motion)}
 }
 @keyframes open-site {from {opacity:0;transform:scale(.975)}}
+.civil-title {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font:730 16px var(--title-font)}
+.civil-title a,.site-plans .reader-open {font:670 13px var(--title-font);padding:10px 14px;min-height:44px;justify-self:start;background:#0d546f;color:white;text-decoration:none}
+.site-plans .reader-open:hover {color:#093d58}
+.site-history li {padding:0}
+.site-history li button {text-align:left;display:block;width:100%;padding:10px 5px}
+.site-history li button b {color:#10688b}
+.site-history li button::after{content:" ↗";color:#166885}

@@ -6,10 +6,26 @@ from unittest.mock import patch
 import pymupdf as pdf
 from audit import audit
 from report import generate
+from boundary import outline
 from surfaces import scale_zones, triangulate
 
 
 class ReviewTests(unittest.TestCase):
+    def test_georeferenced_limit_requires_a_single_named_closed_path(self):
+        with pdf.open() as doc:
+            layer = doc.add_ocg("PROJECT BOUNDARY")
+            page = doc.new_page(width=500,height=500)
+            page.draw_polyline([(100,100),(400,100),(400,400),(100,400),(100,100)],oc=layer)
+            self.assertIsNone(outline(doc))
+            vp = doc.get_new_xref()
+            doc.update_object(vp, """<< /Type /Viewport /BBox [0 0 500 500]
+                /Measure << /Subtype /GEO /GCS << /EPSG 4326 >>
+                /LPTS [0 0 0 1 1 1 1 0] /GPTS [38 -84 38.01 -84 38.01 -83.99 38 -83.99] >> >>""")
+            doc.xref_set_key(page.xref, "VP", f"[{vp} 0 R]")
+            self.assertEqual(outline(doc)["ring"][0],[-83.998,38.008])
+            doc.xref_set_key(vp, "Measure/GCS/EPSG", "3857")
+            self.assertIsNone(outline(doc))
+
     def test_only_disturbed_acres(self):
         rows = [
             (1, None, v, "PDF text")
