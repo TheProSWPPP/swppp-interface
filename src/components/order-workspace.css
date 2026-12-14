@@ -60,3 +60,17 @@
 .order-workspace .order-plan-result { padding:0 12px; background:#f6f9fc; border:1px solid var(--queue-line); border-radius:8px; }
 .order-workspace .order-plan-result[open] { padding-bottom:14px; }
 .order-workspace .order-drawings a[title="Open link"] { display:grid; place-items:center; min-width:44px; min-height:44px; }
+.order-readiness { padding:14px 16px; border-radius:10px; background:#f2f7fb; font-size:13px; line-height:1.55; color:var(--queue-soft); }
+.order-readiness strong { display:block; font-size:14px; color:var(--queue-ink); }
+.order-readiness strong:not(:first-child) { margin-top:14px; }
+.order-readiness p { margin-top:5px; }
+.order-readiness>div { margin-top:10px; }
+.order-readiness>div>span { font-size:12px; font-weight:600; }
+.order-readiness :is(button,li) { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.order-readiness button { width:100%; min-height:36px; text-align:left; font-weight:600; color:var(--queue-blue); }
+.order-readiness button svg { flex-shrink:0; }
+.order-readiness button:hover { text-decoration:underline; text-underline-offset:3px; }
+.order-readiness ul { margin-block:8px; }
+.order-readiness li { border-top:1px solid #dfe8ef; padding:6px 0; }
+.order-readiness b { font-weight:600; color:var(--queue-ink); }
+.order-readiness li span { text-align:right; color:#91451f; }

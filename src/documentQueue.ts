@@ -62,11 +62,16 @@ export function documentStatusLabel(status: ProjectStatus | string | undefined):
 }
 
 // A review filter only. Do not mark historical jobs complete or automatically retry them.
-export function historicalApproval(p: Pick<Project, "status"> & Partial<Project>, now = new Date()) {
+function olderThanThirtyDays(p: Partial<Project>, now: Date) {
   const due = parseWallDate(p.dueDate);
   const cutoff = new Date(now);
+  cutoff.setHours(0, 0, 0, 0);
   cutoff.setDate(cutoff.getDate() - 30);
-  return p.status === "Approved for Generation" && p.generationState === "legacy" && !!due && due < cutoff;
+  return !!due && due < cutoff;
+}
+
+export function historicalApproval(p: Pick<Project, "status"> & Partial<Project>, now = new Date()) {
+  return p.status === "Approved for Generation" && p.generationState === "legacy" && olderThanThirtyDays(p, now);
 }
 
 export function countDocumentGroups(projects: Pick<Project, "status">[]): Record<DocumentGroup, number> {
@@ -131,7 +136,7 @@ export function visibleSlice<T>(items: T[], shown: number): { items: T[]; remain
 }
 
 export type QueueSort = "due" | "newest" | "name";
-export type QueueFilter = "all" | "historical" | DocumentGroup;
+export type QueueFilter = "daily" | "older" | "all" | "historical" | DocumentGroup;
 
 export function projectQueue(projects: Project[], query: string, filter: QueueFilter, sort: QueueSort, now = new Date()) {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
@@ -141,14 +146,18 @@ export function projectQueue(projects: Project[], query: string, filter: QueueFi
       .join(" ").toLowerCase();
     return terms.every(term => text.includes(term));
   });
-  const counts = { all: hits.length, historical: 0, new: 0, review: 0, progress: 0, ready: 0 };
+  const counts = { daily: 0, older: 0, all: hits.length, historical: 0, new: 0, review: 0, progress: 0, ready: 0 };
   const rows = [];
   for (const project of hits) {
     const historical = historicalApproval(project, now);
     const group = historical ? "review" : documentGroup(project.status);
     counts[group]++;
     if (historical) counts.historical++;
-    if (filter !== "all" && filter !== group && !(filter === "historical" && historical)) continue;
+    // A failed run still needs attention, regardless of the original deadline.
+    const older = historical || (project.status === "Pending Review" && olderThanThirtyDays(project, now));
+    const workload = group === "ready" ? null : older ? "older" : "daily";
+    if (workload) counts[workload]++;
+    if (filter !== "all" && filter !== group && filter !== workload && !(filter === "historical" && historical)) continue;
     const due = parseWallDate(project.dueDate);
     const received = parseWallDate(project.dateReceived);
     // Keep today's work first. Older dates run backwards so last week's work
