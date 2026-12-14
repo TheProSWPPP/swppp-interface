@@ -78,7 +78,10 @@ function fieldReviewReason(
 ): string | null {
   const trimmed = currentValue.trim();
   if (!trimmed) return "Blank field in PDF";
-  if (/^\[VERIFY\b/i.test(trimmed)) return "Contains automated [VERIFY] marker — replace with confirmed value";
+  if (field.reviewTextRemoved && currentValue === field.value) {
+    return field.name === "ms4Operator" ? "Confirm the operator for this site." : "Confirm this value for the site.";
+  }
+  if (/^\[VERIFY\b/i.test(trimmed)) return "Enter the value without staff instructions.";
   if (envReasons[field.name]) return envReasons[field.name];
   return null;
 }
@@ -105,6 +108,7 @@ export default function OrderDocumentModal({
   const [values, setValues] = useState<Record<string, string>>({});
   const [activeField, setActiveField] = useState<string | null>(null);
   const [tab, setTab] = useState<"pending" | "all">("pending");
+  const [includeClean, setIncludeClean] = useState<Record<string, boolean>>({});
   const [syncOrderFields, setSyncOrderFields] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<{ tone: "ok" | "warn" | "error"; text: string } | null>(null);
@@ -147,6 +151,7 @@ export default function OrderDocumentModal({
     inspectProjectDocument(project.id, fileName, { fresh, signal: controller.signal })
       .then((inspected) => {
         setDoc(inspected);
+        setIncludeClean({});
         setPage(1);
         const baseMap = Object.fromEntries(inspected.fields.map((f) => [f.name, f.value]));
         const savedDraft = inspected.editable ? readPdfDraft(project.id, fileName, inspected.file.rev) : null;
@@ -155,8 +160,10 @@ export default function OrderDocumentModal({
           let restoredAny = false;
           for (const f of inspected.fields) {
             if (f.editable && typeof savedDraft[f.name] === "string" && savedDraft[f.name] !== baseMap[f.name]) {
-              merged[f.name] = savedDraft[f.name];
-              restoredAny = true;
+              const text = savedDraft[f.name];
+              const value = ["ms4Operator","waterSegment","endangeredSpecies"].includes(f.name) ? documentValue(text) : text;
+              merged[f.name] = value;
+              if (value !== baseMap[f.name]) restoredAny = true;
             }
           }
           setValues(merged);
@@ -206,7 +213,13 @@ export default function OrderDocumentModal({
     return diff;
   }, [doc, values]);
 
+  // Preview-only cleanup is never a dirty edit, even when saving another field.
+  // An explicit choice applies only to the current revision, never to a restored draft.
+  const selectedCleanup = Object.fromEntries((doc?.fields || [])
+    .filter(f => f.reviewTextRemoved && includeClean[f.name] && values[f.name] === f.value && f.value)
+    .map(f => [f.name, f.value]));
   const changedCount = Object.keys(changedFields).length;
+  const saveCount = changedCount + Object.keys(selectedCleanup).length;
   const canLeave = () => {
     if (saving) return false;
     if (unsynced) return confirm("Dropbox is saved but the order is still different. Leave without syncing the order?");
@@ -282,17 +295,18 @@ export default function OrderDocumentModal({
 
   const handleFieldChange = (name: string, nextVal: string) => {
     if (locked) return;
+    if (includeClean[name]) setIncludeClean(prev => ({ ...prev, [name]: false }));
     setValues((prev) => ({ ...prev, [name]: nextVal }));
     setSaveNotice(null);
   };
 
   const handleSave = async (retry = false) => {
-    if (!doc || !doc.editable || saving || conflictLatest || (retry ? !unsynced : !changedCount || unsynced)) return;
+    if (!doc || !doc.editable || saving || conflictLatest || (retry ? !unsynced : !saveCount || unsynced)) return;
     setSaving(true);
     setSaveNotice(null);
     setConflictLatest(null);
     try {
-      const fields = retry && unsynced ? unsynced : changedFields;
+      const fields = retry && unsynced ? unsynced : { ...selectedCleanup, ...changedFields };
       const wantSync = (retry || syncOrderFields) && !orderLockedForSync;
       let expected = orderBaseline;
       if (retry) {
@@ -333,6 +347,7 @@ export default function OrderDocumentModal({
         const nextValues = Object.fromEntries(res.fields.map((f) => [f.name, f.value]));
         setDoc({ ...doc, file: res.file, fields: res.fields });
         setValues(nextValues);
+        setIncludeClean({});
         setPinnedPendingNames(
           res.fields.filter((f) => Boolean(fieldReviewReason(f, nextValues[f.name] ?? "", envReasons))).map((f) => f.name),
         );
@@ -381,6 +396,7 @@ export default function OrderDocumentModal({
       if (target?.editable && choices[k] !== "latest") merged[k] = v;
     }
     setDoc(conflictLatest);
+    setIncludeClean({});
     setImgError(false);
     setPage(1);
     setValues(merged);
@@ -414,41 +430,25 @@ export default function OrderDocumentModal({
     >
       <div className="pdf-window flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <FileText className="h-4 w-4 shrink-0 text-brand-600" />
-            <h3 className="truncate text-sm font-bold text-slate-900" title={fileName}>{fileName}</h3>
-            {doc && formatDropboxModified(doc.file.serverModified) && (
-              <span
-                className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-500"
-                title={`Dropbox revision ${doc.file.rev}`}
-              >
-                Updated {formatDropboxModified(doc.file.serverModified)}
-              </span>
-            )}
-            {doc && (
-              <span
-                title={`Dropbox revision ${doc.file.rev}`}
-                className={
-                  doc.editable
-                    ? "rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700"
-                    : "rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600"
-                }
-              >
-                {doc.editable ? "Editable Job Order PDF" : "Read-only Preview"}
-              </span>
-            )}
-            {changedCount > 0 && (
-              <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
-                {draftSavedOk ? `Draft saved locally (${changedCount})` : `Unsaved edits (${changedCount})`}
-              </span>
-            )}
+        <div className="flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <FileText className="h-5 w-5 shrink-0 text-brand-600" />
+            <div className="min-w-0">
+              <h3 className="truncate text-sm font-bold text-slate-900" title={fileName}>{fileName}</h3>
+              {doc && <div className="hidden lg:flex items-center gap-2 text-xs text-slate-600 mt-0.5" title={`Dropbox revision ${doc.file.rev}`}>
+                <span>{doc.editable ? "Editable Job Order" : "Read-only preview"}</span>
+                {formatDropboxModified(doc.file.serverModified) && <span>· Updated {formatDropboxModified(doc.file.serverModified)}</span>}
+                {changedCount > 0 && <span className="text-amber-800">
+                  {draftSavedOk ? `· Draft saved locally (${changedCount})` : `· Unsaved edits (${changedCount})`}
+                </span>}
+              </div>}
+            </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => loadDocument(true)}
-              disabled={loading || locked || changedCount > 0}
+              disabled={loading || locked || saveCount > 0}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
               title="Reload latest bytes from Dropbox"
             >
@@ -460,7 +460,7 @@ export default function OrderDocumentModal({
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
             >
-              Raw PDF <ExternalLink className="h-3 w-3" />
+              Original PDF <ExternalLink className="h-3 w-3" />
             </a>
             {folderLink && (
               <a
@@ -607,7 +607,7 @@ export default function OrderDocumentModal({
                       onError={() => setImgError(true)}
                     />
                   )}
-                  {/* Exact AcroForm overlays — shows ONLY real PDF text, never synthetic tags */}
+                  {/* The overlay and page share the same preview values. */}
                   {doc.editable && !imgError &&
                     pageFields.map((f) => {
                       const val = values[f.name] ?? "";
@@ -623,7 +623,7 @@ export default function OrderDocumentModal({
                           : isEdited
                             ? "z-10 border border-emerald-500 bg-emerald-50"
                             : needsReview
-                              ? "z-10 border border-dashed border-amber-500 bg-amber-50/45 text-transparent hover:bg-white hover:text-slate-950"
+                              ? "z-10 border border-dashed border-amber-500 bg-transparent text-transparent hover:bg-white hover:text-slate-950"
                               : "border border-transparent bg-transparent text-transparent hover:border-brand-400/70 hover:bg-white hover:text-slate-950",
                       ].join(" ");
                       const style = {
@@ -732,7 +732,7 @@ export default function OrderDocumentModal({
                                   Edited
                                 </span>
                               ) : reason ? (
-                                <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
                                   Pending
                                 </span>
                               ) : f.richText ? (
@@ -741,7 +741,7 @@ export default function OrderDocumentModal({
                                 </span>
                               ) : null}
                             </div>
-                            {reason && <p className="mb-1.5 text-[11px] text-amber-800">{reason}</p>}
+                            {reason && <p className="mb-2 text-xs text-amber-800">{reason}</p>}
                             {candidate && candidate !== val.trim() && f.editable && !/^\[VERIFY\b/i.test(candidate) && (
                               <div className="my-2 rounded-lg bg-white p-2 text-xs text-slate-700">
                                 <p className="break-words">Order · {candidate}</p>
@@ -774,6 +774,16 @@ export default function OrderDocumentModal({
                                 onChange={(e) => handleFieldChange(f.name, e.target.value)}
                                 className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-brand-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
                               />
+                            )}
+                            {f.reviewTextRemoved && !isEdited && (
+                              <div className="mt-2 text-xs leading-relaxed text-slate-600">
+                                <p>The original PDF includes a staff note here.</p>
+                                {val && <label className="flex items-center gap-2 min-h-11 font-medium text-brand-700 cursor-pointer">
+                                  <input type="checkbox" checked={!!includeClean[f.name]} disabled={locked}
+                                    onChange={e => setIncludeClean({...includeClean,[f.name]: e.target.checked})} />
+                                  Remove note on save
+                                </label>}
+                              </div>
                             )}
                           </div>
                         );
@@ -836,7 +846,7 @@ export default function OrderDocumentModal({
                       <button
                         type="button"
                         onClick={() => void handleSave()}
-                        disabled={locked || changedCount === 0}
+                        disabled={locked || saveCount === 0}
                         className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {saving ? (
@@ -844,7 +854,7 @@ export default function OrderDocumentModal({
                             <Loader2 className="h-3.5 w-3.5 animate-spin" /> {unsynced ? "Checking order…" : "Saving to Dropbox…"}
                           </>
                         ) : (
-                          `Save to Dropbox${changedCount > 0 ? ` (${changedCount})` : ""}`
+                          `Save to Dropbox${saveCount > 0 ? ` (${saveCount})` : ""}`
                         )}
                       </button>
                     </div>

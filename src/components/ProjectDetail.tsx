@@ -1,3 +1,4 @@
+import { documentValue } from "../../lib/documentValues.js";
 import type { LeaveOrder } from "../orderNavigation";
 import { DropboxRows, FolderMessage, JobShortcut, type FolderState } from "./OrderDropboxFiles";
 import { historicalApproval } from "../documentQueue";
@@ -1489,7 +1490,7 @@ export default function ProjectDetail({
                   newVersion={newVersion}
                   id="order-input-ms4Operator"
                   type="text"
-                  value={formData.ms4Operator || ""}
+                  value={documentValue(formData.ms4Operator || "")}
                   onChange={(e) => handleChange("ms4Operator", e.target.value)}
                   onBlur={saveOnBlur}
                   className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
@@ -1517,7 +1518,7 @@ export default function ProjectDetail({
                   newVersion={newVersion}
                   id="order-input-waterway"
                   type="text"
-                  value={formData.waterway || ""}
+                  value={documentValue(formData.waterway || "")}
                   onChange={(e) => handleChange("waterway", e.target.value)}
                   onBlur={saveOnBlur}
                   className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
@@ -1576,7 +1577,7 @@ export default function ProjectDetail({
                     multiline
                     newVersion={newVersion}
                     id="order-input-endangeredSpecies"
-                    value={formData.endangeredSpecies || ""}
+                    value={documentValue(formData.endangeredSpecies || "")}
                     onChange={(e) =>
                       handleChange("endangeredSpecies", e.target.value)
                     }
