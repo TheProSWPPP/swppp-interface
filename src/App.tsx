@@ -179,7 +179,7 @@ function App() {
             onRetry={fetchProjects}
             onUpdateProject={handleUpdateProject}
             onSyncProjectSummary={(synced) => {
-              setProjects((prev) => prev.map((p) => (p.id === synced.id ? { ...p, ...synced } : p)));
+              setProjects((prev) => prev.map((p) => (p.id === synced.id ? synced : p)));
             }}
             onDeleteProject={handleDeleteProject}
             onBulkDeleteProjects={handleBulkDeleteProjects}

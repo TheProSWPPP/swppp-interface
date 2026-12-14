@@ -1,3 +1,5 @@
+import { hasRecordedAcreage } from "../lib/orderIntake.js";
+export { hasRecordedAcreage };
 import type { Project } from './data';
 import { documentReviewNote, orderFiles } from './orderFiles';
 import { boundedReviewNote, environmentLookupReview } from './environmentLookupReview';
@@ -199,10 +201,6 @@ export function guardPlanVerification(base: Project, submitted: Project, patch: 
     (patch as Record<string, unknown>)[key] = submitted[key] ?? null;
     expected[key] = base[key] ?? null;
   }
-}
-
-export function hasRecordedAcreage(value: unknown): boolean {
-  return (typeof value === 'number' || typeof value === 'string') && String(value).trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0;
 }
 
 export function recordedAreaText(value: unknown): string {

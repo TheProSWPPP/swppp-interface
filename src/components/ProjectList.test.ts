@@ -187,3 +187,21 @@ describe("queue sorting and search", () => {
     expect(input).toEqual(before);
   });
 });
+
+it("shows staff checks, rush and overdue cues without moving older requests ahead of new ones", () => {
+  const items = [
+    {
+      ...make(1, "Pending Review"),
+      dateReceived: "2020-03-01",
+      dueDate: "2020-03-04",
+      "24hrTurnaround": "Yes",
+      queueReview: ["Check county", "Verify plans"],
+    },
+    { ...make(2, "Generated"), dateReceived: "2020-03-02", dueDate: "2020-03-03" },
+  ];
+  const html = render(items);
+  expect(html.indexOf('data-project-id="p2"')).toBeLessThan(html.indexOf('data-project-id="p1"'));
+  expect(html).toContain("Check county · Verify plans");
+  expect(html).toContain("24h rush · Overdue");
+  expect(html.match(/Overdue/g)).toHaveLength(1);
+});
