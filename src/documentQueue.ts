@@ -129,3 +129,37 @@ export function visibleSlice<T>(items: T[], shown: number): { items: T[]; remain
   const n = Math.max(0, Math.min(items.length, shown));
   return { items: items.slice(0, n), remaining: items.length - n };
 }
+
+export type QueueSort = "due" | "newest" | "name";
+export type QueueFilter = "all" | "historical" | DocumentGroup;
+
+export function projectQueue(projects: Project[], query: string, filter: QueueFilter, sort: QueueSort, now = new Date()) {
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const terms = query.toLowerCase().trim().split(/\s+/);
+  const hits = projects.filter(p => {
+    const text = [p.projectName, p.companyName, p.email, p.contactName, p.projectAddress, p.city, p.state, p.id]
+      .join(" ").toLowerCase();
+    return terms.every(term => text.includes(term));
+  });
+  const counts = { all: hits.length, historical: 0, new: 0, review: 0, progress: 0, ready: 0 };
+  const rows = [];
+  for (const project of hits) {
+    const historical = historicalApproval(project, now);
+    const group = historical ? "review" : documentGroup(project.status);
+    counts[group]++;
+    if (historical) counts.historical++;
+    if (filter !== "all" && filter !== group && !(filter === "historical" && historical)) continue;
+    const due = parseWallDate(project.dueDate);
+    const received = parseWallDate(project.dateReceived);
+    // Keep today's work first. Older dates run backwards so last week's work
+    // stays ahead of the historical backlog. Unknown dates always come last.
+    const bucket = !due ? 2 : due.getTime() < start ? 1 : 0;
+    rows.push({ project, historical, group, due, received, bucket });
+  }
+  rows.sort((a, b) => {
+    if (sort === "name") return (a.project.projectName || "").localeCompare(b.project.projectName || "", "en", {numeric:true, sensitivity:"base"});
+    if (sort === "newest") return (b.received?.getTime() ?? 0) - (a.received?.getTime() ?? 0);
+    return a.bucket - b.bucket || (a.bucket === 1 ? -1 : 1) * ((a.due?.getTime() ?? 0) - (b.due?.getTime() ?? 0));
+  });
+  return { rows, counts };
+}

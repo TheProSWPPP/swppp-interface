@@ -2,11 +2,11 @@ import type { LeaveOrder } from "../orderNavigation";
 import type {ProjectSaver} from '../projectPersistence';
 import { useState, useEffect, useRef } from "react";
 import type { Project } from "../data";
-import { DOCUMENT_PAGE_SIZE, type DocumentGroup } from "../documentQueue";
+import { DOCUMENT_PAGE_SIZE, type DocumentGroup, type QueueSort } from "../documentQueue";
 import ProjectList from "./ProjectList";
 import ProjectDetail from "./ProjectDetail";
 import { AlertCircle, RotateCcw } from "lucide-react";
-import { StatCardsSkeleton, ListRowsSkeleton, Skeleton } from "./Skeleton";
+import { ListRowsSkeleton, Skeleton } from "./Skeleton";
 
 interface DashboardProps {
   orderId: string | null;
@@ -38,6 +38,7 @@ export default function Dashboard({
   const [detailError, setDetailError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilterState] = useState<"all" | "historical" | DocumentGroup>("all");
+  const [sort, setSort] = useState<QueueSort>("due");
   const [shown, setShown] = useState(DOCUMENT_PAGE_SIZE);
   const queueScrollY = useRef<number | null>(null);
 
@@ -68,7 +69,8 @@ export default function Dashboard({
       })
       .then((full) => {
         if (controller.signal.aborted) return;
-        setSelectedProject(full.id === targetId ? full : null);
+        if (full.id !== targetId) throw new Error("Order not found");
+        setSelectedProject(full);
         setDetailLoading(false);
       })
       .catch((err) => {
@@ -98,14 +100,15 @@ export default function Dashboard({
 
   if (isLoading && !selectedProjectId && projects.length === 0) {
     return (
-      <div className="space-y-8">
-        <StatCardsSkeleton count={4} />
-        <div className="space-y-2">
-          <Skeleton className="h-7 w-48" />
-          <Skeleton className="h-4 w-72" />
+      <div className="space-y-5" role="status" aria-label="Loading project queue">
+        <Skeleton className="h-11 w-52" />
+        <div className="queue-sheet">
+          <Skeleton className="h-14 w-full" />
+          {Array.from({length:8},(_,i)=><div key={i} className="flex items-center justify-between p-4 border-b border-slate-100">
+            <div className="space-y-2"><Skeleton className="h-4 w-36"/><Skeleton className="h-3 w-24"/></div>
+            <Skeleton className="h-6 w-20"/>
+          </div>)}
         </div>
-        <Skeleton className="h-11 w-full rounded-xl" />
-        <ListRowsSkeleton rows={4} />
       </div>
     );
   }
@@ -138,10 +141,10 @@ export default function Dashboard({
   return (
     <div className="space-y-8">
       {selectedProjectId ? (
-        detailLoading || (selectedProject && selectedProject.id !== selectedProjectId) ? (
+        detailLoading || (!detailError && !selectedProject) || (selectedProject && selectedProject.id !== selectedProjectId) ? (
           <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
             <Skeleton className="h-8 w-64" />
-            <Skeleton className="h-4 w-80" />
+            <Skeleton className="h-4 w-80 max-w-full" />
             <ListRowsSkeleton rows={5} />
           </div>
         ) : detailError || !selectedProject ? (
@@ -208,6 +211,8 @@ export default function Dashboard({
           onSearchQueryChange={setSearchQuery}
           statusFilter={statusFilter}
           onStatusFilterChange={setStatusFilter}
+          sort={sort}
+          onSortChange={setSort}
           shown={shown}
           onShownChange={setShown}
         />

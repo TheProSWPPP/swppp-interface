@@ -226,7 +226,9 @@ describe("OPS document output evidence", () => {
     expect(html).not.toContain("Re-trigger Generation");
     expect(html).not.toContain("Approval recorded. Check the files in Documents.");
     expect(html).not.toContain("Regenerating Data");
-    expect(html).toMatch(/Company Name<\/label><input[^>]*disabled=""/);
+    expect(html).toContain('<output id="order-input-companyName"');
+    expect(html).not.toContain('Upload PDF (max 1 GB)');
+    expect(html).not.toContain('Paste a link to the civil drawings');
   });
 
   it.each(["Generation Incomplete", "Generation Failed"] as ProjectStatus[])(

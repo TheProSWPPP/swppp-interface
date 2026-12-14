@@ -1,14 +1,14 @@
 import { documentValue } from "../../lib/documentValues.js";
 import type { LeaveOrder } from "../orderNavigation";
 import { DropboxRows, FolderMessage, JobShortcut, type FolderState } from "./OrderDropboxFiles";
-import { historicalApproval } from "../documentQueue";
+import { historicalApproval, documentGroup } from "../documentQueue";
 import "./order-detail-navigation.css";
 import "./order-detail-sections.css";
 import OrderFieldControl, { OrderMapLink } from "./OrderFieldControl";
 import OrderDocumentModal from "./OrderDocumentModal";
 import { listProjectDocuments, type ProjectDropboxFile } from "../lib/projectDocumentsApi";
 import { focusOrderSection } from "../orderSectionFocus";
-import { OrderHeaderAlerts } from "./OrderHeaderAlerts";
+import "./order-workspace.css";
 import { orderFiles, documentReviewNote } from "../orderFiles";
 import {changedProjectFields,reconcileProjectSave,preserveDirtyBaseline,mergeConflictResolution,type ProjectSaver} from '../projectPersistence';
 import { useState, useEffect, useRef } from "react";
@@ -67,7 +67,7 @@ import {
 import {
   getAvailableDocumentLink,
 
-  getTemplateColor,
+
   getTemplateName,
   getTemplateDocLink,
   isAutomatedDocument,
@@ -223,8 +223,9 @@ export default function ProjectDetail({
   const handleBack = () => onBack();
 
   const saveOnBlur = () => {
-    // An in-flight save reconciles newer edits and schedules their autosave.
-    if (!saving.current) void onUpdate(currentForm.current);
+    // After a failure, keep the alert in place until the requested action runs.
+    // Retrying on blur could move Back or Retry out from under the pointer.
+    if (!saving.current && !saveError) void onUpdate(currentForm.current);
   };
 
   const currentSave = useRef(onUpdate);
@@ -678,6 +679,9 @@ export default function ProjectDetail({
     <>
     {saveError && <div role="alert" className="sticky top-2 z-30 mx-6 mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 shadow-md">
       {saveError}
+      {!conflictProject && !isApproved && saveError.startsWith("Save failed") &&
+        <button className="ml-3 underline font-semibold" disabled={isSaving}
+          onClick={() => void currentSave.current(currentForm.current)}>Retry save</button>}
       {conflictProject && !isApproved && conflictFields.length > 0 && <button className="ml-3 underline font-semibold" onClick={() => {
         const resolved = mergeConflictResolution(currentForm.current, baseline.current, conflictProject, conflictFields);
         baseline.current = resolved.baseline;
@@ -703,20 +707,17 @@ export default function ProjectDetail({
         Saved
       </div>
     )}
-    <div className={cn("bg-white shadow-sm rounded-2xl border border-slate-200 overflow-hidden",newVersion && "order-detail-new")}>
-      {/* Header */}
-      <div className="order-detail-header px-4 py-4 sm:px-6 sm:py-5 border-b border-slate-100 flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-          <button
-            aria-label="Back to orders"
-            onClick={() => void handleBack()}
-            disabled={isLeaving}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 disabled:opacity-50 transition-colors"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </button>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+    <div className="order-workspace">
+      <div className="order-crumb">
+        <button type="button" aria-label="Back to orders" onClick={handleBack} disabled={isLeaving}>
+          <ArrowLeft size={17}/> Project queue
+        </button>
+        <span className={"queue-status queue-" + (historicalApproval(project) ? "review" : documentGroup(project.status))}>
+          {historicalApproval(project) ? "Check past approval" : project.status || "Draft"}
+        </span>
+      </div>
+      <header className="order-title-row">
+        <div className="order-heading">
               {isPending ? (
                 <div className="relative min-w-0 max-w-full group/title">
                   <input
@@ -738,23 +739,10 @@ export default function ProjectDetail({
                   {project.projectName}
                 </h3>
               )}
-              {(project.stateTemplateId || project.stateTemplateName) && (
-                <span
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold border shadow-sm transition-all",
-                    getTemplateColor(
-                      project.stateTemplateId || project.stateTemplateName,
-                    ),
-                  )}
-                >
-                  <FileCode className="h-3 w-3" />
-                  {getTemplateName(
-                    project.stateTemplateId || project.stateTemplateName,
-                  )}
-                </span>
-              )}
-              <div className="flex items-center gap-2">
-                <div className="flex items-center gap-2">
+          <div className="order-context">
+            <span>{project.companyName && !/^n\/?a$/i.test(project.companyName.trim()) ? project.companyName : project.contactName || project.email}</span>
+            {(project.stateTemplateId || project.stateTemplateName) && <span><FileCode size={14}/>{getTemplateName(project.stateTemplateId || project.stateTemplateName)}</span>}
+            <span><Calendar size={14}/>Due {formatDueDate(project.dueDate, true)}</span>
                   {isOrderOptionSelected(project["24hrTurnaround"]) && (
                     <span
                       className="p-1 rounded-full bg-red-50 text-red-600 border border-red-100 shadow-sm"
@@ -787,159 +775,28 @@ export default function ProjectDetail({
                       <Globe className="h-3.5 w-3.5" />
                     </span>
                   )}
-                </div>
-                <span
-                  className={cn(
-                    "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium border",
-                    project.status === "Approved for Generation"
-                      ? "bg-purple-50 text-purple-700 border-purple-200"
-                      : project.status === "Generated"
-                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                        : isGenerationProblem
-                          ? "bg-amber-50 text-amber-700 border-amber-200"
-                          : project.status === "Complete"
-                            ? "bg-green-50 text-green-700 border-green-200"
-                            : project.status === "Manual Processing"
-                              ? "bg-orange-50 text-orange-700 border-orange-200"
-                              : project.status === "Ready"
-                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                : project.status === "New"
-                                  ? "bg-slate-100 text-slate-700 border-slate-200"
-                                  : "bg-brand-50 text-brand-700 border-brand-200",
-                  )}
-                >
-                  {project.status || "Draft"}
-                </span>
-                {(project.status === "Approved for Generation" ||
-                  isGenerated ||
-                  project.status === "Manual Processing" ||
-                  project.status === "Ready") && (
-                  <button
-                    onClick={handleCancelGeneration}
-                    disabled={isSaving}
-                    className="inline-flex items-center gap-1 text-[10px] font-bold text-red-600 hover:text-red-700 bg-red-50 hover:bg-red-100 px-2 py-0.5 rounded-full border border-red-200 transition-colors uppercase tracking-tight"
-                    title={isGenerated ? "Reopen for review; existing files remain" : "Cancel Generation & Reset"}
-                  >
-                    <XCircle className="h-3 w-3" />
-                    {isGenerated ? "Reopen for review" : "Cancel"}
-                  </button>
-                )}
-              </div>
-            </div>
-            {newVersion && formData.projectAddress && <p className="order-header-address">{formData.projectAddress}</p>}
-            <p className="text-sm text-slate-500 flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5">
-              <span className="min-w-0 break-all">{project.email}</span>
-              <span className="hidden h-1 w-1 rounded-full bg-slate-300 sm:block" />
-              <span className="flex items-center gap-1.5">
-                <Calendar className="h-3.5 w-3.5" />
-                Due {formatDueDate(project.dueDate, newVersion)}
-              </span>
-            </p>
-            {newVersion && <OrderHeaderAlerts project={formData} />}
-            <div className="flex flex-wrap gap-2 items-center">
-              <JobShortcut jobs={jobs} link={jobOrderFileLink} open={setPreviewFileName} showFiles={() => focusOrderSection("order-documents")} />
-              <button type="button" className="mt-2 px-2 text-sm text-brand-700 font-semibold" onClick={() => focusOrderSection("order-documents")}>Documents</button>
-              <button type="button" className="mt-2 px-2 text-sm text-brand-700 font-semibold" onClick={() => focusOrderSection("order-environment")}>Environmental review ({review.checks.filter(c => !c.resolved).length + review.siteWarnings.length})</button>
-            </div>
           </div>
         </div>
-      </div>
-      {newVersion && <nav className="order-section-nav" aria-label="Order sections">
-        {Object.entries({"order-project":"Project details","order-environment":"Environmental","order-actions":"Actions","order-documents":"Documents"}).map(([id,label]) =>
-          <button type="button" key={id} onClick={() => focusOrderSection(id)}>{label}</button>)}
-      </nav>}
+        <JobShortcut jobs={jobs} link={jobOrderFileLink} open={setPreviewFileName} showFiles={() => focusOrderSection("order-documents")} />
+      </header>
+      <nav className="order-jumps" aria-label="Order sections">
+        <button onClick={()=>focusOrderSection("order-project")}>Project details</button>
+        <button onClick={()=>focusOrderSection("order-documents")}>Documents</button>
+        <button onClick={()=>focusOrderSection("order-environment")}>Environmental review ({review.checks.filter(c => !c.resolved).length + review.siteWarnings.length})</button>
+        <button onClick={()=>focusOrderSection("order-actions")}>Actions</button>
+        <button onClick={()=>focusOrderSection("order-customer")}>Customer</button>
+        {(project.status === "Approved for Generation" || isGenerated || project.status === "Manual Processing" || project.status === "Ready") &&
+          <button className="order-reopen" onClick={handleCancelGeneration} disabled={isSaving}
+            title={isGenerated ? "Reopen for review and keep existing files" : "Return to pending review"}>
+            {isGenerated ? "Reopen for review" : "Reset to review"}
+          </button>}
+      </nav>
 
-      <div className="order-detail-body grid grid-cols-1 lg:grid-cols-3 gap-8 p-6 lg:p-8 bg-slate-50/50">
+      <div className="order-detail-body">
         {/* Main Data Column */}
         <div className="lg:col-span-2 space-y-6">
-          {/* Customer Details */}
-          <section id="order-customer" aria-labelledby="order-customer-heading" tabIndex={newVersion ? -1 : undefined} className="order-sheet bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
-            <h4 id="order-customer-heading" className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-6 flex items-center gap-2">
-              <User className="h-4 w-4" /> Customer Details
-            </h4>
-            <div className="order-field-grid grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="space-y-2">
-                <label htmlFor="order-input-companyName" className="text-sm font-medium text-slate-700">
-                  Company Name
-                </label>
-                <OrderFieldControl
-                  newVersion={newVersion}
-                  id="order-input-companyName"
-                  type="text"
-                  value={formData.companyName || ""}
-                  onChange={(e) => handleChange("companyName", e.target.value)}
-                  onBlur={saveOnBlur}
-                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
-                  disabled={isApproved}
-                />
-              </div>
-              <div className="space-y-2">
-                <label htmlFor="order-input-contactName" className="text-sm font-medium text-slate-700">
-                  Contact Name<AiBadge field="contactName" />
-                </label>
-                <OrderFieldControl
-                  newVersion={newVersion}
-                  id="order-input-contactName"
-                  type="text"
-                  value={formData.contactName || ""}
-                  onChange={(e) => handleChange("contactName", e.target.value)}
-                  onBlur={saveOnBlur}
-                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
-                  disabled={isApproved}
-                />
-              </div>
-              <div className="space-y-2">
-                <label htmlFor="order-input-phone" className="text-sm font-medium text-slate-700">
-                  Phone<AiBadge field="phone" />
-                </label>
-                <OrderFieldControl
-                  newVersion={newVersion}
-                  id="order-input-phone"
-                  type="text"
-                  value={formData.phone || ""}
-                  onChange={(e) => handleChange("phone", e.target.value)}
-                  onBlur={saveOnBlur}
-                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
-                  disabled={isApproved}
-                />
-              </div>
-              <div className="space-y-2">
-                <label htmlFor="order-input-customerAddress" className="text-sm font-medium text-slate-700">
-                  Customer Address<AiBadge field="customerAddress" />
-                </label>
-                <OrderFieldControl
-                  newVersion={newVersion}
-                  id="order-input-customerAddress"
-                  type="text"
-                  value={formData.customerAddress || ""}
-                  onChange={(e) =>
-                    handleChange("customerAddress", e.target.value)
-                  }
-                  onBlur={saveOnBlur}
-                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
-                  disabled={isApproved}
-                />
-              </div>
-              <div className="space-y-2">
-                <label htmlFor="order-input-email" className="text-sm font-medium text-slate-700">
-                  Email
-                </label>
-                <OrderFieldControl
-                  newVersion={newVersion}
-                  id="order-input-email"
-                  type="email"
-                  value={formData.email || ""}
-                  onChange={(e) => handleChange("email", e.target.value)}
-                  onBlur={saveOnBlur}
-                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
-                  disabled={isApproved}
-                />
-              </div>
-            </div>
-          </section>
-
           {/* Project Details */}
-          <section id="order-project" aria-labelledby="order-project-heading" tabIndex={newVersion ? -1 : undefined} className="order-sheet bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
+          <section id="order-project" aria-labelledby="order-project-heading" tabIndex={-1} className="order-sheet bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
             <h4 id="order-project-heading" className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-6 flex items-center gap-2">
               <Building className="h-4 w-4" /> Project Details
             </h4>
@@ -950,7 +807,6 @@ export default function ProjectDetail({
                     Project Address<AiBadge field="projectAddress" />
                   </label>
                   <OrderFieldControl
-                    newVersion={newVersion}
                     id="order-input-projectAddress"
                     type="text"
                     value={formData.projectAddress || ""}
@@ -967,7 +823,6 @@ export default function ProjectDetail({
                     Start Date<AiBadge field="projectStartDate" />
                   </label>
                   <OrderFieldControl
-                    newVersion={newVersion}
                     id="order-input-projectStartDate"
                     rawDate={formData.projectStartDate}
                     type="date"
@@ -988,7 +843,6 @@ export default function ProjectDetail({
                     Finish Date<AiBadge field="projectFinishDate" />
                   </label>
                   <OrderFieldControl
-                    newVersion={newVersion}
                     id="order-input-projectFinishDate"
                     rawDate={formData.projectFinishDate}
                     type="date"
@@ -1005,6 +859,14 @@ export default function ProjectDetail({
                     aria-describedby={invalidProjectDates ? "finish-before-start" : undefined}
                   />
                 </div>
+                {isApproved && <>
+                  <div className="space-y-2"><span className="order-reference">Project County</span>
+                    <div className="order-value">{formData.county || "Not recorded"}</div>
+                  </div>
+                  <div className="space-y-2"><span className="order-reference">MS4 Operator</span>
+                    <div className="order-value">{documentValue(formData.ms4Operator || "") || "Not recorded"}</div>
+                  </div>
+                </>}
                 {invalidProjectDates && (
                   <p id="finish-before-start" role="status" className="md:col-span-2 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
                     <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
@@ -1017,7 +879,6 @@ export default function ProjectDetail({
                   </label>
                   <div className="flex gap-2">
                     <OrderFieldControl
-                      newVersion={newVersion}
                       id="order-input-civilDrawingsLink"
                       type="text"
                       value={formData.civilDrawingsLink || ""}
@@ -1025,11 +886,11 @@ export default function ProjectDetail({
                         handleChange("civilDrawingsLink", e.target.value)
                       }
                       onBlur={saveOnBlur}
-                      placeholder="https://dropbox.com/path/to/drawings..."
+                      placeholder="Paste a link to the civil drawings"
                       className="flex-1 text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
                       disabled={isApproved}
                     />
-                    {(newVersion ? getAvailableDocumentLink(formData.civilDrawingsLink) : formData.civilDrawingsLink) && (
+                    {getAvailableDocumentLink(formData.civilDrawingsLink) && (
                       <a
                         href={formData.civilDrawingsLink}
                         target="_blank"
@@ -1043,7 +904,7 @@ export default function ProjectDetail({
                   </div>
 
                   {/* Dropbox link quality warning */}
-                  {formData.civilDrawingsLink && !formData.civilDrawingsLink.includes("dl=1") && formData.civilDrawingsLink.includes("dropbox.com") && (
+                  {!isApproved && formData.civilDrawingsLink && !formData.civilDrawingsLink.includes("dl=1") && formData.civilDrawingsLink.includes("dropbox.com") && (
                     <p className="text-[11px] text-amber-600 flex items-center gap-1.5 mt-1">
                       <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                       Shared Dropbox links may not be directly downloadable. Use "Upload PDF directly" for best results.
@@ -1051,7 +912,8 @@ export default function ProjectDetail({
                   )}
 
                   {/* AI Plan Analysis */}
-                  <div className="order-plan-analysis rounded-lg border border-slate-200 p-4 mt-1 space-y-3">
+                  {(!isApproved || formData.planAnalysisSummary) && <div className="order-plan-analysis space-y-3">
+                      {!isApproved && <>
                       {/* File Upload */}
                       <div className="order-upload flex items-center gap-2">
                         <label className="flex items-center gap-2 px-3 py-2 text-sm border border-dashed border-slate-300 rounded-lg cursor-pointer hover:border-violet-400 hover:text-violet-600 transition-colors">
@@ -1089,7 +951,7 @@ export default function ProjectDetail({
                       <button
                         onClick={handleAnalyzePlans}
                         disabled={isAnalyzing || isApproved || (!formData.civilDrawingsLink && !uploadedFile)}
-                        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg text-white bg-violet-600 hover:bg-violet-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm shadow-violet-600/20 transition-colors"
+                        className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm shadow-violet-600/20 transition-colors"
                       >
                         {isAnalyzing ? (
                           <>
@@ -1104,10 +966,11 @@ export default function ProjectDetail({
                         )}
                       </button>
 
+                      </>}
                       {/* Analysis Result */}
                       {formData.planAnalysisSummary ? (
-                        <details className="order-plan-result rounded-lg border border-violet-200 bg-violet-50/50 p-4 space-y-3">
-                          <summary className="cursor-pointer text-sm font-semibold text-violet-800">Recorded plan analysis</summary>
+                        <details className="order-plan-result space-y-3">
+                          <summary className="cursor-pointer text-sm font-semibold text-brand-700">Recorded plan analysis</summary>
                           <h5 className="text-xs font-bold text-violet-700 uppercase tracking-wider flex items-center gap-1.5">
                             <Sparkles className="h-3.5 w-3.5" />
                             AI Plan Analysis
@@ -1258,7 +1121,7 @@ export default function ProjectDetail({
                           </p>
                         </div>
                       )}
-                  </div>
+                  </div>}
                 </div>
               </div>
               <div className="space-y-2">
@@ -1267,7 +1130,6 @@ export default function ProjectDetail({
                 </label>
                 <OrderFieldControl
                   multiline
-                  newVersion={newVersion}
                   id="order-input-projectDescription"
                   value={formData.projectDescription || ""}
                   onChange={(e) =>
@@ -1286,7 +1148,6 @@ export default function ProjectDetail({
                 </label>
                 <OrderFieldControl
                   multiline
-                  newVersion={newVersion}
                   id="order-input-sequenceActivities"
                   value={formData.sequenceActivities || ""}
                   onChange={(e) =>
@@ -1307,7 +1168,6 @@ export default function ProjectDetail({
                 </label>
                 <OrderFieldControl
                   multiline
-                  newVersion={newVersion}
                   id="order-input-specialRequirements"
                   value={formData.specialRequirements || ""}
                   onChange={(e) =>
@@ -1326,10 +1186,9 @@ export default function ProjectDetail({
                   Est. Acres Disturbed<AiBadge field="landDisturbanceArea" />
                 </label>
                 <OrderFieldControl
-                  newVersion={newVersion}
                   id="order-input-landDisturbanceArea"
                   type="number"
-                  value={historicalArea ? "" : formData.landDisturbanceArea ?? ""}
+                  value={historicalArea ? (isApproved ? historicalArea : "") : formData.landDisturbanceArea ?? ""}
                   onChange={(e) =>
                     handleChange(
                       "landDisturbanceArea",
@@ -1348,8 +1207,89 @@ export default function ProjectDetail({
             </div>
           </section>
 
+          {/* Customer Details */}
+          <section id="order-customer" aria-labelledby="order-customer-heading" tabIndex={-1} className="order-sheet bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
+            <h4 id="order-customer-heading" className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-6 flex items-center gap-2">
+              <User className="h-4 w-4" /> Customer Details
+            </h4>
+            <div className="order-field-grid grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-2">
+                <label htmlFor="order-input-companyName" className="text-sm font-medium text-slate-700">
+                  Company Name
+                </label>
+                <OrderFieldControl
+                  id="order-input-companyName"
+                  type="text"
+                  value={formData.companyName || ""}
+                  onChange={(e) => handleChange("companyName", e.target.value)}
+                  onBlur={saveOnBlur}
+                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
+                  disabled={isApproved}
+                />
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="order-input-contactName" className="text-sm font-medium text-slate-700">
+                  Contact Name<AiBadge field="contactName" />
+                </label>
+                <OrderFieldControl
+                  id="order-input-contactName"
+                  type="text"
+                  value={formData.contactName || ""}
+                  onChange={(e) => handleChange("contactName", e.target.value)}
+                  onBlur={saveOnBlur}
+                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
+                  disabled={isApproved}
+                />
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="order-input-phone" className="text-sm font-medium text-slate-700">
+                  Phone<AiBadge field="phone" />
+                </label>
+                <OrderFieldControl
+                  id="order-input-phone"
+                  type="text"
+                  value={formData.phone || ""}
+                  onChange={(e) => handleChange("phone", e.target.value)}
+                  onBlur={saveOnBlur}
+                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
+                  disabled={isApproved}
+                />
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="order-input-customerAddress" className="text-sm font-medium text-slate-700">
+                  Customer Address<AiBadge field="customerAddress" />
+                </label>
+                <OrderFieldControl
+                  id="order-input-customerAddress"
+                  type="text"
+                  value={formData.customerAddress || ""}
+                  onChange={(e) =>
+                    handleChange("customerAddress", e.target.value)
+                  }
+                  onBlur={saveOnBlur}
+                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
+                  disabled={isApproved}
+                />
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="order-input-email" className="text-sm font-medium text-slate-700">
+                  Email
+                </label>
+                <OrderFieldControl
+                  id="order-input-email"
+                  type="email"
+                  value={formData.email || ""}
+                  onChange={(e) => handleChange("email", e.target.value)}
+                  onBlur={saveOnBlur}
+                  className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
+                  disabled={isApproved}
+                />
+              </div>
+            </div>
+          </section>
+
           {/* Location & Environmental */}
-          <section id="order-environment" aria-labelledby="order-environment-heading" tabIndex={newVersion ? -1 : undefined} className="order-sheet bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
+          <section id="order-environment" aria-labelledby="order-environment-heading" tabIndex={-1} className="order-sheet bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
             <h4 id="order-environment-heading" className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-6 flex items-center gap-2">
               <Map className="h-4 w-4" /> Location & Environmental
             </h4>
@@ -1366,7 +1306,7 @@ export default function ProjectDetail({
               </div>
             )}
             <div className="order-field-grid grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-8">
-              <div id="order-field-coordinates" tabIndex={newVersion ? -1 : undefined} className="space-y-3">
+              <div id="order-field-coordinates" tabIndex={-1} className="space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="text-sm font-medium text-slate-700">
                     Coordinates
@@ -1381,7 +1321,6 @@ export default function ProjectDetail({
                 <div className="order-coordinate-pair flex gap-2">
                   {newVersion && <label htmlFor="order-input-latitude">Latitude</label>}
                   <OrderFieldControl
-                    newVersion={newVersion}
                     id="order-input-latitude"
                     aria-label="Latitude"
                     type="text"
@@ -1394,7 +1333,6 @@ export default function ProjectDetail({
                   />
                   {newVersion && <label htmlFor="order-input-longitude">Longitude</label>}
                   <OrderFieldControl
-                    newVersion={newVersion}
                     id="order-input-longitude"
                     aria-label="Longitude"
                     type="text"
@@ -1414,7 +1352,6 @@ export default function ProjectDetail({
                   State (full name)
                 </label>
                 <OrderFieldControl
-                  newVersion={newVersion}
                   id="order-input-state"
                   type="text"
                   value={formData.state || ""}
@@ -1426,12 +1363,11 @@ export default function ProjectDetail({
                 />
               </div>
 
-              <div id="order-field-county" tabIndex={newVersion ? -1 : undefined} className="space-y-3">
+              <div id="order-field-county" tabIndex={-1} className="space-y-3">
                 <label htmlFor="order-input-county" className="text-sm font-medium text-slate-700">
                   County
                 </label>
                 <OrderFieldControl
-                  newVersion={newVersion}
                   id="order-input-county"
                   type="text"
                   value={formData.county || ""}
@@ -1448,7 +1384,6 @@ export default function ProjectDetail({
                   City
                 </label>
                 <OrderFieldControl
-                  newVersion={newVersion}
                   id="order-input-city"
                   type="text"
                   value={formData.city || ""}
@@ -1468,7 +1403,6 @@ export default function ProjectDetail({
                     TCEQ Segment
                   </label>
                   <OrderFieldControl
-                    newVersion={newVersion}
                     id="order-input-tceqSegment"
                     type="text"
                     value={formData.tceqSegment || ""}
@@ -1482,12 +1416,11 @@ export default function ProjectDetail({
                 </div>
               )}
 
-              <div id="order-field-ms4" tabIndex={newVersion ? -1 : undefined} className="space-y-2">
+              <div id="order-field-ms4" tabIndex={-1} className="space-y-2">
                 <label htmlFor="order-input-ms4Operator" className="text-sm font-medium text-slate-700">
                   MS4 Operator
                 </label>
                 <OrderFieldControl
-                  newVersion={newVersion}
                   id="order-input-ms4Operator"
                   type="text"
                   value={documentValue(formData.ms4Operator || "")}
@@ -1500,7 +1433,7 @@ export default function ProjectDetail({
                   {environmentalFieldNote("ms4Operator")}
               </div>
 
-              <div id="order-field-waterway" tabIndex={newVersion ? -1 : undefined} className="md:col-span-2 space-y-2">
+              <div id="order-field-waterway" tabIndex={-1} className="md:col-span-2 space-y-2">
                 <div className="flex items-center justify-between">
                   <label htmlFor="order-input-waterway" className="text-sm font-medium text-slate-700">
                     Contributing Waterbodies<AiBadge field="waterway" />
@@ -1515,7 +1448,6 @@ export default function ProjectDetail({
                   </a>
                 </div>
                 <OrderFieldControl
-                  newVersion={newVersion}
                   id="order-input-waterway"
                   type="text"
                   value={documentValue(formData.waterway || "")}
@@ -1529,7 +1461,7 @@ export default function ProjectDetail({
               </div>
 
               <div className="order-soil-species md:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div id="order-field-soil" tabIndex={newVersion ? -1 : undefined} className="space-y-2">
+                <div id="order-field-soil" tabIndex={-1} className="space-y-2">
                   <div className="flex items-center justify-between">
                     <label htmlFor="order-input-soilData" className="text-sm font-medium text-slate-700">
                       Soil Data<AiBadge field="soilData" />
@@ -1545,7 +1477,6 @@ export default function ProjectDetail({
                   </div>
                   <OrderFieldControl
                     multiline
-                    newVersion={newVersion}
                     id="order-input-soilData"
                     value={formData.soilData || ""}
                     onChange={(e) => handleChange("soilData", e.target.value)}
@@ -1557,7 +1488,7 @@ export default function ProjectDetail({
                   {environmentalFieldNote("soilData")}
                 </div>
 
-                <div id="order-field-species" tabIndex={newVersion ? -1 : undefined} className="space-y-2">
+                <div id="order-field-species" tabIndex={-1} className="space-y-2">
                   <div className="flex items-center justify-between">
                     <label htmlFor="order-input-endangeredSpecies" className="text-sm font-medium text-slate-700">
                       Endangered Species<AiBadge field="endangeredSpecies" />
@@ -1575,7 +1506,6 @@ export default function ProjectDetail({
                   </div>
                   <OrderFieldControl
                     multiline
-                    newVersion={newVersion}
                     id="order-input-endangeredSpecies"
                     value={documentValue(formData.endangeredSpecies || "")}
                     onChange={(e) =>
@@ -1593,7 +1523,7 @@ export default function ProjectDetail({
           </section>
 
           {/* SWPPP Specifics */}
-          <section id="order-swppp" aria-labelledby="order-swppp-heading" tabIndex={newVersion ? -1 : undefined} className="order-sheet bg-white border border-slate-200 rounded-xl p-6 shadow-sm relative overflow-hidden group/swppp">
+          <section id="order-swppp" aria-labelledby="order-swppp-heading" tabIndex={-1} className="order-sheet bg-white border border-slate-200 rounded-xl p-6 shadow-sm relative overflow-hidden group/swppp">
             <div className="order-coming-badge absolute inset-0 bg-slate-50/40 backdrop-blur-[1px] z-10 flex items-center justify-center opacity-0 group-hover/swppp:opacity-100 transition-opacity">
               <span className="bg-slate-900 text-white text-[10px] font-bold px-2 py-1 rounded uppercase tracking-widest shadow-xl">
                 Coming Soon
@@ -1645,7 +1575,6 @@ export default function ProjectDetail({
                     </label>
                     <OrderFieldControl
                       multiline
-                      newVersion={newVersion}
                       id="order-input-swppp-swpppProjectDescription"
                       value={formData.swpppProjectDescription || ""}
                       onChange={(e) =>
@@ -1664,7 +1593,6 @@ export default function ProjectDetail({
                     </label>
                     <OrderFieldControl
                       multiline
-                      newVersion={newVersion}
                       id="order-input-swppp-sequenceActivities"
                       value={formData.sequenceActivities || ""}
                       onChange={(e) =>
@@ -1711,11 +1639,11 @@ export default function ProjectDetail({
         {/* Sidebar Column */}
         <div className="space-y-6">
           {/* Generated Documents Links */}
-          <section id="order-documents" aria-labelledby="order-documents-heading" tabIndex={newVersion ? -1 : undefined} className="order-sheet space-y-3">
+          <section id="order-documents" aria-labelledby="order-documents-heading" tabIndex={-1} className="order-sheet space-y-3">
             <h4 id="order-documents-heading" className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
               <FileText className="h-4 w-4" /> Documents
             </h4>
-            <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+            <div className="order-files space-y-2">
               <p className="text-sm font-semibold text-slate-800">
                 {dropboxFiles.length > 0
                   ? `${dropboxFiles.length} PDF${dropboxFiles.length === 1 ? "" : "s"} in Dropbox folder`
@@ -1872,7 +1800,7 @@ export default function ProjectDetail({
           </section>
 
           {/* Quick Resources */}
-          <section id="order-links" aria-labelledby="order-links-heading" tabIndex={newVersion ? -1 : undefined} className="order-sheet bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+          <section id="order-links" aria-labelledby="order-links-heading" tabIndex={-1} className="order-sheet bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
             <h4 id="order-links-heading" className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3">
               {newVersion && <FolderOpen className="h-4 w-4" />} Quick Links
             </h4>
@@ -1915,7 +1843,7 @@ export default function ProjectDetail({
           </section>
 
           {/* Actions Card */}
-          <section id="order-actions" aria-labelledby="order-actions-heading" tabIndex={newVersion ? -1 : undefined}
+          <section id="order-actions" aria-labelledby="order-actions-heading" tabIndex={-1}
             className={cn(
               "order-sheet rounded-xl border p-6 shadow-sm transition-all relative overflow-hidden",
               isApproved
@@ -2140,7 +2068,7 @@ export default function ProjectDetail({
           </section>
 
           {/* Financials */}
-          <section id="order-financials" aria-labelledby="order-financials-heading" tabIndex={newVersion ? -1 : undefined} className="order-sheet rounded-xl border border-slate-200 bg-slate-50/50 p-6 shadow-sm relative overflow-hidden group">
+          <section id="order-financials" aria-labelledby="order-financials-heading" tabIndex={-1} className="order-sheet rounded-xl border border-slate-200 bg-slate-50/50 p-6 shadow-sm relative overflow-hidden group">
             <div className="order-coming-badge absolute inset-0 bg-slate-50/40 backdrop-blur-[1px] z-10 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
               <span className="bg-slate-900 text-white text-[10px] font-bold px-2 py-1 rounded uppercase tracking-widest shadow-xl">
                 Coming Soon

@@ -527,14 +527,14 @@ export default function OrderDocumentModal({
                 doc.editable ? "border-b border-slate-200 lg:border-b-0 lg:border-r" : ""
               }`}
             >
-              <div className="flex items-center justify-between border-b border-slate-200 bg-white/90 px-3 py-2 text-xs text-slate-600">
+              <div className="pdf-toolbar flex items-center justify-between border-b border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     disabled={page <= 1}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
                     className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40"
-                    aria-label="Previous page"
+                    aria-label="Previous page" hidden={doc.pageCount === 1}
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
                   </button>
@@ -546,7 +546,7 @@ export default function OrderDocumentModal({
                     disabled={page >= doc.pageCount}
                     onClick={() => setPage((p) => Math.min(doc.pageCount, p + 1))}
                     className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40"
-                    aria-label="Next page"
+                    aria-label="Next page" hidden={doc.pageCount === 1}
                   >
                     <ChevronRight className="h-3.5 w-3.5" />
                   </button>
@@ -670,22 +670,18 @@ export default function OrderDocumentModal({
             <div className="flex min-h-0 flex-col bg-white">
                 <>
                   <div className="border-b border-slate-200 px-4 py-3 space-y-2">
-                    <div className="grid grid-cols-2 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1">
+                    <div className="pdf-tabs" role="group" aria-label="Filter PDF fields">
                       <button
                         type="button"
                         onClick={() => setTab("pending")}
-                        className={`rounded-md py-1.5 text-xs font-semibold transition-colors ${
-                          tab === "pending" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
-                        }`}
+                        aria-pressed={tab === "pending"}
                       >
                         Pending ({unresolvedPendingCount})
                       </button>
                       <button
                         type="button"
                         onClick={() => setTab("all")}
-                        className={`rounded-md py-1.5 text-xs font-semibold transition-colors ${
-                          tab === "all" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
-                        }`}
+                        aria-pressed={tab === "all"}
                       >
                         All Fields ({doc.fields.length})
                       </button>
@@ -697,7 +693,7 @@ export default function OrderDocumentModal({
                     )}
                   </div>
 
-                  <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-4 py-3">
+                  <div className="pdf-fields min-h-0 flex-1 overflow-y-auto px-4 py-3">
                     {sidebarFields.length === 0 ? (
                       <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800 flex items-center gap-2">
                         <CheckCircle2 className="h-4 w-4 shrink-0" />
