@@ -10,7 +10,10 @@ const text = {
 };
 type Status = { state: keyof typeof text; version?: string; projectId: string };
 
-export default function CivilReview({ projectId }: { projectId: string }) {
+export default function CivilReview({ projectId, onVersion }: {
+  projectId: string;
+  onVersion?: (version: string | undefined) => void;
+}) {
   const path =
     "/api/projects/" + encodeURIComponent(projectId) + "/civil-review";
   const [result, setResult] = useState<Status | null>(null);
@@ -71,6 +74,8 @@ export default function CivilReview({ projectId }: { projectId: string }) {
       clearTimeout(timer);
     };
   }, [path, projectId, refresh]);
+  const version = result?.projectId === projectId && result.state === "ready" ? result.version : undefined;
+  useEffect(() => { onVersion?.(version); }, [version, onVersion]);
   if (!result || result.projectId !== projectId) return null;
   return (
     <section className="civil-review-panel flex flex-wrap items-center gap-3 rounded-lg bg-sky-50 px-3 py-2 text-sm text-slate-700">

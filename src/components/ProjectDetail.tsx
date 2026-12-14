@@ -1,5 +1,7 @@
 import { SectionLinks, SurveyPrint } from "./SurveyHeader";
 import CivilReview from "./CivilReview";
+import ProjectMap from "./ProjectMap";
+import { sitePoint } from "../siteMap";
 import OrderReadiness from "./OrderReadiness";
 import { documentValue } from "../../lib/documentValues.js";
 import type { LeaveOrder } from "../orderNavigation";
@@ -119,6 +121,7 @@ export default function ProjectDetail({
   const [verificationResetFields, setVerificationResetFields] = useState<string[]>([]);
   const [dropboxFiles, setDropboxFiles] = useState<ProjectDropboxFile[]>([]);
   const [folderState, setFolderState] = useState<FolderState>("none");
+  const [reviewVersion, setReviewVersion] = useState<string>();
   const [folderRetry, retryFolder] = useState(0);
   const [suggestion, setSuggestion] = useState<{county?:string; city?:string} | null>(null);
   const [geoMessage, setGeoMessage] = useState("");
@@ -829,7 +832,7 @@ export default function ProjectDetail({
                   <label htmlFor="order-input-projectAddress" className="text-sm font-medium text-slate-700">
                     <MapPin size={16} aria-hidden="true"/>Project Address<AiBadge field="projectAddress" />
                   </label>
-                  {isApproved && formData.latitude && formData.longitude && <div className="site-map"><OrderMapLink latitude={formData.latitude} longitude={formData.longitude} newVersion /></div>}
+                  {isApproved && sitePoint(formData.latitude, formData.longitude) && <div className="site-map"><OrderMapLink latitude={formData.latitude} longitude={formData.longitude} /></div>}
                   <OrderFieldControl
                     id="order-input-projectAddress"
                     type="text"
@@ -842,6 +845,9 @@ export default function ProjectDetail({
                     disabled={isApproved}
                   />
                 </div>
+                <ProjectMap project={project} reviewUrl={reviewVersion && /^[a-f0-9]{64}$/.test(reviewVersion)
+                  ? "/api/projects/" + encodeURIComponent(project.id) + "/civil-review?version=" + reviewVersion
+                  : undefined} />
                 <div className="space-y-2">
                   <label htmlFor="order-input-projectStartDate" className="text-sm font-medium text-slate-700">
                     <CalendarRange size={16} aria-hidden="true"/>Start Date<AiBadge field="projectStartDate" />
@@ -937,7 +943,7 @@ export default function ProjectDetail({
 
                 </div>
                 <div className="plan-tools md:col-span-2">
-                  <CivilReview key={project.id} projectId={project.id} />
+                  <CivilReview key={project.id} projectId={project.id} onVersion={setReviewVersion} />
                   {/* AI Plan Analysis */}
                   {(!isApproved || formData.planAnalysisSummary) && <div className="order-plan-analysis space-y-3">
                       {!isApproved && <>
@@ -1343,7 +1349,7 @@ export default function ProjectDetail({
                       </span>
                     )}
                   </label>
-                  <OrderMapLink latitude={formData.latitude} longitude={formData.longitude} newVersion={newVersion} />
+                  <OrderMapLink latitude={formData.latitude} longitude={formData.longitude} />
                 </div>
                 <div className="order-coordinate-pair flex gap-2">
                   {newVersion && <label htmlFor="order-input-latitude">Latitude</label>}

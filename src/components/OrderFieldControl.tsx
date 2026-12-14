@@ -1,6 +1,6 @@
 import { useState, type ChangeEventHandler, type HTMLInputTypeAttribute } from "react";
 import { ChevronDown, ExternalLink } from "lucide-react";
-import { parseCoordinate } from "../utils";
+import { sitePoint } from "../siteMap";
 import { formatDay } from "../documentQueue";
 
 type Props = {
@@ -49,19 +49,12 @@ export default function OrderFieldControl({ multiline, rawDate, type, rows, ...c
   return multiline ? <textarea rows={rows} {...control} /> : <input type={type} {...control} />;
 }
 
-export function OrderMapLink({ latitude, longitude, newVersion }: { latitude: string; longitude: string; newVersion: boolean }) {
-  const lat = parseCoordinate(latitude);
-  const lon = parseCoordinate(longitude);
-  if (newVersion) {
-    const latitudeFormat = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)°?\s*[NS]?$/i;
-    const longitudeFormat = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)°?\s*[EW]?$/i;
-    if (!latitudeFormat.test(String(latitude ?? "").trim()) || Math.abs(Number(lat)) > 90
-      || !longitudeFormat.test(String(longitude ?? "").trim()) || Math.abs(Number(lon)) > 180) {
-      return <span className="text-xs text-slate-600">Check both coordinates to view the map.</span>;
-    }
-  }
+export function OrderMapLink({ latitude, longitude }: { latitude: string; longitude: string }) {
+  const point = sitePoint(latitude, longitude);
+  if (!point) return <span className="text-xs text-slate-600">Check both coordinates to view the U.S. map.</span>;
+  const [lat, lon] = point;
   return <a href={`https://www.google.com/maps?q=${lat},${lon}`} target="_blank" rel="noopener noreferrer"
     className="text-xs text-brand-600 hover:text-brand-800 flex items-center hover:underline">
-    View on Map <ExternalLink className="h-3 w-3 ml-1" />
+    Google Maps <ExternalLink className="h-3 w-3 ml-1" />
   </a>;
 }
