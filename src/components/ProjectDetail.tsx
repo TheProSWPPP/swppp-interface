@@ -1,3 +1,4 @@
+import { SectionLinks, SurveyPrint } from "./SurveyHeader";
 import CivilReview from "./CivilReview";
 import OrderReadiness from "./OrderReadiness";
 import { documentValue } from "../../lib/documentValues.js";
@@ -34,6 +35,16 @@ import {
 import { prepareRetriggerSave, requestProjectRetrigger, type LookupProvenance } from '../projectRetrigger';
 import {
   ArrowLeft,
+  ArrowUp,
+  MapPin,
+  LandPlot,
+  Landmark,
+  CalendarRange,
+  CalendarCheck,
+  MapPinned,
+  ScanLine,
+  RotateCcw,
+  ChevronDown,
   CheckCircle,
   CheckCircle2,
   FileText,
@@ -709,7 +720,9 @@ export default function ProjectDetail({
         Saved
       </div>
     )}
-    <div className="order-workspace">
+    <div className="order-workspace" id="order-overview">
+      <div className="survey-header">
+      <SurveyPrint/>
       <div className="order-crumb">
         <button type="button" aria-label="Back to orders" onClick={handleBack} disabled={isLeaving}>
           <ArrowLeft size={17}/> Project queue
@@ -721,7 +734,8 @@ export default function ProjectDetail({
       <header className="order-title-row">
         <div className="order-heading">
               {isPending ? (
-                <div className="relative min-w-0 max-w-full group/title">
+                <div className="editable-title relative min-w-0 max-w-full group/title">
+                  <span className="title-wrap" aria-hidden="true">{formData.projectName || "Project name"}</span>
                   <input
                     type="text"
                     aria-label="Project name"
@@ -742,8 +756,10 @@ export default function ProjectDetail({
                 </h3>
               )}
           <div className="order-context">
-            <span>{project.companyName && !/^n\/?a$/i.test(project.companyName.trim()) ? project.companyName : project.contactName || project.email}</span>
+            <span><Building size={15}/>{project.companyName && !/^n\/?a$/i.test(project.companyName.trim()) ? project.companyName : project.contactName || project.email}</span>
             {(project.stateTemplateId || project.stateTemplateName) && <span><FileCode size={14}/>{getTemplateName(project.stateTemplateId || project.stateTemplateName) || project.state || "Template unknown"}</span>}
+            {hasRecordedAcreage(formData.landDisturbanceArea) && Number(formData.landDisturbanceArea)>0 &&
+              <span><LandPlot size={16} aria-hidden="true"/>{formData.landDisturbanceArea} ac disturbed</span>}
             <span><Calendar size={14}/>Due {formatDueDate(project.dueDate, true)}</span>
                   {isOrderOptionSelected(project["24hrTurnaround"]) && (
                     <span
@@ -758,7 +774,7 @@ export default function ProjectDetail({
                       className="p-1 rounded-full bg-amber-50 text-amber-600 border border-amber-100 shadow-sm"
                       title="Hard Copy Needed"
                     >
-                      <Printer className="h-3.5 w-3.5" />
+                      <Printer className="h-3.5 w-3.5" />Hard copy
                     </span>
                   )}
                   {isOrderOptionSelected(project.certifiedInspection) && (
@@ -781,18 +797,15 @@ export default function ProjectDetail({
         </div>
         <JobShortcut jobs={jobs} link={jobOrderFileLink} open={setPreviewFileName} showFiles={() => focusOrderSection("order-documents")} />
       </header>
-      <nav className="order-jumps" aria-label="Order sections">
-        <button onClick={()=>focusOrderSection("order-project")}>Project details</button>
-        <button onClick={()=>focusOrderSection("order-documents")}>Documents</button>
-        <button onClick={()=>focusOrderSection("order-environment")}>Environmental review ({review.checks.filter(c => !c.resolved).length + review.siteWarnings.length})</button>
-        <button onClick={()=>focusOrderSection("order-actions")}>Actions</button>
-        <button onClick={()=>focusOrderSection("order-customer")}>Customer</button>
+      </div>
+      <SectionLinks checks={review.checks.filter(c => !c.resolved).length + review.siteWarnings.length}>
+        <button type="button" className="order-top" onClick={()=>focusOrderSection("order-overview")}><ArrowUp size={15} aria-hidden="true"/>Back to top</button>
         {(project.status === "Approved for Generation" || isGenerated || project.status === "Manual Processing" || project.status === "Ready") &&
           <button className="order-reopen" onClick={handleCancelGeneration} disabled={isSaving}
             title={isGenerated ? "Reopen for review and keep existing files" : "Return to pending review"}>
-            {isGenerated ? "Reopen for review" : "Reset to review"}
+            <RotateCcw size={14} aria-hidden="true"/>{isGenerated ? "Reopen for review" : "Reset to review"}
           </button>}
-      </nav>
+      </SectionLinks>
 
       <div className="order-detail-body">
         {/* Main Data Column */}
@@ -803,11 +816,12 @@ export default function ProjectDetail({
               <Building className="h-4 w-4" /> Project Details
             </h4>
             <div className="order-project-fields space-y-6">
-              <div className="order-field-grid grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="order-field-grid site-data grid grid-cols-1 md:grid-cols-2 gap-6" data-readonly={isApproved}>
                 <div className="md:col-span-2 space-y-2">
                   <label htmlFor="order-input-projectAddress" className="text-sm font-medium text-slate-700">
-                    Project Address<AiBadge field="projectAddress" />
+                    <MapPin size={16} aria-hidden="true"/>Project Address<AiBadge field="projectAddress" />
                   </label>
+                  {isApproved && formData.latitude && formData.longitude && <div className="site-map"><OrderMapLink latitude={formData.latitude} longitude={formData.longitude} newVersion /></div>}
                   <OrderFieldControl
                     id="order-input-projectAddress"
                     type="text"
@@ -822,7 +836,7 @@ export default function ProjectDetail({
                 </div>
                 <div className="space-y-2">
                   <label htmlFor="order-input-projectStartDate" className="text-sm font-medium text-slate-700">
-                    Start Date<AiBadge field="projectStartDate" />
+                    <CalendarRange size={16} aria-hidden="true"/>Start Date<AiBadge field="projectStartDate" />
                   </label>
                   <OrderFieldControl
                     id="order-input-projectStartDate"
@@ -842,7 +856,7 @@ export default function ProjectDetail({
                 </div>
                 <div className="space-y-2">
                   <label htmlFor="order-input-projectFinishDate" className="text-sm font-medium text-slate-700">
-                    Finish Date<AiBadge field="projectFinishDate" />
+                    <CalendarCheck size={16} aria-hidden="true"/>Finish Date<AiBadge field="projectFinishDate" />
                   </label>
                   <OrderFieldControl
                     id="order-input-projectFinishDate"
@@ -862,10 +876,10 @@ export default function ProjectDetail({
                   />
                 </div>
                 {isApproved && <>
-                  <div className="space-y-2"><span className="order-reference">Project County</span>
+                  <div className="space-y-2"><span className="order-reference"><MapPinned size={16} aria-hidden="true"/>Project County</span>
                     <div className="order-value">{formData.county || "Not recorded"}</div>
                   </div>
-                  <div className="space-y-2"><span className="order-reference">MS4 Operator</span>
+                  <div className="space-y-2"><span className="order-reference"><Landmark size={16} aria-hidden="true"/>MS4 Operator</span>
                     <div className="order-value">{documentValue(formData.ms4Operator || "") || "Not recorded"}</div>
                   </div>
                 </>}
@@ -875,9 +889,9 @@ export default function ProjectDetail({
                     The finish date is before the start date. Check both dates against the plans before generating documents.
                   </p>
                 )}
-                <div className="order-drawings md:col-span-2 space-y-3">
+                <div className="order-drawings md:col-span-2 space-y-3" data-empty={isApproved && !formData.civilDrawingsLink}>
                   <label htmlFor="order-input-civilDrawingsLink" className="text-sm font-medium text-slate-700">
-                    Civil Drawings Link (from Web Order)
+                    <FileCode size={16} aria-hidden="true"/>Civil drawings link
                   </label>
                   <div className="flex gap-2">
                     <OrderFieldControl
@@ -913,6 +927,8 @@ export default function ProjectDetail({
                     </p>
                   )}
 
+                </div>
+                <div className="plan-tools md:col-span-2">
                   <CivilReview key={project.id} projectId={project.id} />
                   {/* AI Plan Analysis */}
                   {(!isApproved || formData.planAnalysisSummary) && <div className="order-plan-analysis space-y-3">
@@ -973,7 +989,7 @@ export default function ProjectDetail({
                       {/* Analysis Result */}
                       {formData.planAnalysisSummary ? (
                         <details className="order-plan-result space-y-3">
-                          <summary className="cursor-pointer text-sm font-semibold text-brand-700">Recorded plan analysis</summary>
+                          <summary className="cursor-pointer text-sm font-semibold text-brand-700"><ScanLine size={18} aria-hidden="true"/>Recorded plan analysis<ChevronDown size={16} aria-hidden="true"/></summary>
                           <h5 className="text-xs font-bold text-violet-700 uppercase tracking-wider flex items-center gap-1.5">
                             <Sparkles className="h-3.5 w-3.5" />
                             AI Plan Analysis

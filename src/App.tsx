@@ -17,6 +17,8 @@ import InterfaceReview from "./components/workspace/InterfaceReview";
 import { readWorkspaceView, type WorkspaceView } from "./components/workspace/navigation";
 import { getUser, getToken, type SdrUser } from "./lib/sdrApi";
 import "./components/workspace/workspace.css";
+import "@fontsource-variable/manrope";
+import "./components/civil-workspace.css";
 
 function App() {
   const [projects, setProjects] = useState<Project[]>([]);

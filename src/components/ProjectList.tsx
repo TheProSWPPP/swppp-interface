@@ -1,3 +1,4 @@
+import { SurveyPrint } from "./SurveyHeader";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { queueReview } from "../../lib/orderIntake.js";
 import {
@@ -165,8 +166,12 @@ export default function ProjectList(props: ProjectListProps) {
   };
   return (
     <section className="project-queue" aria-label="Project queue">
-      <div className="queue-top">
-        <h1>Project queue</h1>
+      <div className="queue-top survey-header">
+        <SurveyPrint/>
+        <div className="queue-intro">
+          <h1>Project queue</h1>
+          <p aria-live="polite">{rows.length.toLocaleString("en-US")} {rows.length===1?"project":"projects"}{order==="newest"?" by date received":order==="due"?" by due date":" by name"}</p>
+        </div>
         <div className="queue-tools">
           <div className="queue-search">
             <Search size={17} aria-hidden="true" />

@@ -3,6 +3,7 @@ import type {ProjectSaver} from '../projectPersistence';
 import { useState, useEffect, useRef } from "react";
 import type { Project } from "../data";
 import { DOCUMENT_PAGE_SIZE, type QueueFilter, type QueueSort } from "../documentQueue";
+import { SurveyPrint } from "./SurveyHeader";
 import ProjectList from "./ProjectList";
 import ProjectDetail from "./ProjectDetail";
 import { AlertCircle, RotateCcw } from "lucide-react";
@@ -101,7 +102,7 @@ export default function Dashboard({
   if (isLoading && !selectedProjectId && projects.length === 0) {
     return (
       <div className="space-y-5" role="status" aria-label="Loading project queue">
-        <Skeleton className="h-11 w-52" />
+        <div className="survey-header queue-placeholder"><SurveyPrint/><h1>Project queue</h1></div>
         <div className="queue-sheet">
           <Skeleton className="h-14 w-full" />
           {Array.from({length:8},(_,i)=><div key={i} className="flex items-center justify-between p-4 border-b border-slate-100">
@@ -142,10 +143,17 @@ export default function Dashboard({
     <div className="space-y-8">
       {selectedProjectId ? (
         detailLoading || (!detailError && !selectedProject) || (selectedProject && selectedProject.id !== selectedProjectId) ? (
-          <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <Skeleton className="h-8 w-64" />
-            <Skeleton className="h-4 w-80 max-w-full" />
-            <ListRowsSkeleton rows={5} />
+          <div role="status" aria-label="Loading project" className="order-placeholder">
+            <div className="survey-header">
+              <SurveyPrint/>
+              <Skeleton className="h-4 w-32 bg-white/25" />
+              <Skeleton className="h-8 w-3/5 bg-white/30" />
+              <Skeleton className="h-4 w-2/5 bg-white/25" />
+            </div>
+            <div className="order-detail-body">
+              <ListRowsSkeleton rows={3} />
+              <ListRowsSkeleton rows={2} />
+            </div>
           </div>
         ) : detailError || !selectedProject ? (
           <div className="flex flex-col items-center justify-center rounded-2xl border border-slate-200 bg-white py-16 text-center shadow-sm">

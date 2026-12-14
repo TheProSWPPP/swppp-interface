@@ -73,7 +73,7 @@ export default function CivilReview({ projectId }: { projectId: string }) {
   }, [path, projectId, refresh]);
   if (!result || result.projectId !== projectId) return null;
   return (
-    <section className="flex flex-wrap items-center gap-3 rounded-lg bg-sky-50 px-3 py-2 text-sm text-slate-700">
+    <section className="civil-review-panel flex flex-wrap items-center gap-3 rounded-lg bg-sky-50 px-3 py-2 text-sm text-slate-700">
       <FileSearch size={18} aria-hidden="true" />
       <div className="flex-1">
         <strong>Civil review</strong>

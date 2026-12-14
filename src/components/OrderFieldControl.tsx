@@ -1,5 +1,5 @@
 import { useState, type ChangeEventHandler, type HTMLInputTypeAttribute } from "react";
-import { ExternalLink } from "lucide-react";
+import { ChevronDown, ExternalLink } from "lucide-react";
 import { parseCoordinate } from "../utils";
 import { formatDay } from "../documentQueue";
 
@@ -27,16 +27,21 @@ export default function OrderFieldControl({ multiline, rawDate, type, rows, ...c
       ? formatDay(String(control.value))
       : String(control.value ?? "").trim() || rawDate || "";
     const long = value.length > 320;
+    const steps = control.id === "order-input-sequenceActivities" ? value.split(/\r?\n\s*\r?\n/) : [];
+    const outlined = steps.length > 1 && steps.every(step => /^.{1,90}\r?\n\S/.test(step));
     return (
       <div className="order-read-field">
         <output id={control.id} aria-live="off" aria-describedby={control["aria-describedby"]}
           aria-label={control["aria-label"]} className={value ? "order-value" : "order-value order-empty"}
           data-clamped={long && !expanded}>
-          {value || "Not recorded"}
+          {outlined ? steps.map((step,index)=>{
+            const headingEnd=step.indexOf("\n");
+            return <span key={index} className="activity-step"><b>{step.slice(0,headingEnd)}</b>{step.slice(headingEnd)}</span>;
+          }) : value || "Not recorded"}
         </output>
         {long && <button type="button" className="order-value-toggle" aria-expanded={expanded}
           aria-controls={control.id} onClick={() => setExpanded(current => !current)}>
-          {expanded ? "Show less" : "Show all"}
+          {expanded ? "Show less" : "Show all"}<ChevronDown size={15} aria-hidden="true"/>
         </button>}
       </div>
     );

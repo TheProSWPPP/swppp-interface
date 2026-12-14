@@ -65,6 +65,9 @@ export default function OrderReadiness({ project, review, files, folder, pending
           {manual && <p>Confirm the document list with the staff handling this order.</p>}
           {delivery && (
             <>
+              {folder==="ready" && delivery.total>0 && <div className="package-meter" aria-hidden="true">
+                {Array.from({length:delivery.total},(_,i)=><i key={i} data-filled={i<delivery.matches} />)}
+              </div>}
               <p>
                 {folder === "ready"
                   ? delivery.matches + " of " + delivery.total + " document types matched by PDF name."
