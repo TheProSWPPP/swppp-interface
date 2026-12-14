@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { documentValue, JOB_ORDER_TO_PROJECT_FIELD } from "../../lib/documentValues.js";
+import "./order-document-modal.css";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import {
   X,
@@ -31,6 +33,7 @@ interface OrderDocumentModalProps {
   project: Project;
   fileName: string;
   folderLink?: string;
+  navigationGuard: RefObject<null | (() => boolean)>;
   onClose: () => void;
   onOrderSynced?: (updated: Project) => void;
 }
@@ -45,6 +48,7 @@ const PDF_FIELD_TO_ENV_CHECK: Record<string, "waterway" | "soil" | "species" | "
 const ORDER_SYNC_EXPECTED_KEYS: (keyof Project)[] = [
   "status",
   "plansUploaded",
+  "folderLink",
   "companyName",
   "contactName",
   "phone",
@@ -90,7 +94,7 @@ export default function OrderDocumentModal({
   project,
   fileName,
   folderLink,
-  onClose,
+  onClose, navigationGuard,
   onOrderSynced,
 }: OrderDocumentModalProps) {
   const [doc, setDoc] = useState<InspectedPdfDocument | null>(null);
@@ -110,7 +114,10 @@ export default function OrderDocumentModal({
   const [pinnedPendingNames, setPinnedPendingNames] = useState<string[]>([]);
   const [imgError, setImgError] = useState(false);
   const [imgNonce, setImgNonce] = useState(0);
-  const [orderBaseline] = useState<Record<string, unknown>>(() => {
+  const dialog = useRef<HTMLDivElement>(null);
+  const [unsynced, setUnsynced] = useState<Record<string,string> | null>(null);
+  const [choices, setChoices] = useState<Record<string, "mine" | "latest">>({});
+  const [orderBaseline, setOrderBaseline] = useState<Record<string, unknown>>(() => {
     const snap: Record<string, unknown> = {};
     for (const key of ORDER_SYNC_EXPECTED_KEYS) {
       snap[key] = project[key] ?? null;
@@ -136,6 +143,7 @@ export default function OrderDocumentModal({
     setLoading(true);
     setLoadError("");
     setConflictLatest(null);
+    setSaveNotice(null);
     inspectProjectDocument(project.id, fileName, { fresh, signal: controller.signal })
       .then((inspected) => {
         setDoc(inspected);
@@ -177,12 +185,15 @@ export default function OrderDocumentModal({
   useEffect(() => loadDocument(false), [project.id, fileName]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving) onClose();
+    const previous = document.activeElement as HTMLElement | null;
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    dialog.current?.focus({preventScroll:true});
+    return () => {
+      document.body.style.overflow = overflow;
+      previous?.focus({preventScroll:true});
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, saving]);
+  }, []);
 
   const changedFields = useMemo(() => {
     if (!doc) return {} as Record<string, string>;
@@ -196,6 +207,59 @@ export default function OrderDocumentModal({
   }, [doc, values]);
 
   const changedCount = Object.keys(changedFields).length;
+  const canLeave = () => {
+    if (saving) return false;
+    if (unsynced) return confirm("Dropbox is saved but the order is still different. Leave without syncing the order?");
+    return !changedCount || draftSavedOk || confirm("Local storage is unavailable. Leave and lose these PDF edits?");
+  };
+  const close = () => { if (canLeave()) onClose(); };
+  useEffect(() => {
+    navigationGuard.current = canLeave;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") { event.preventDefault(); close(); return; }
+      if (event.key !== "Tab" || !dialog.current) return;
+      const items = [...dialog.current.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled)")]
+        .filter(el => el.getClientRects().length);
+      const first = items[0], last = items.at(-1);
+      if (!items.includes(document.activeElement as HTMLElement) || document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    };
+    const beforeUnload = (e: BeforeUnloadEvent) => {
+      if (saving || unsynced || (changedCount && !draftSavedOk)) { e.preventDefault(); e.returnValue = ""; }
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => {
+      navigationGuard.current = null;
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("beforeunload", beforeUnload);
+    };
+  });
+  const reveal = (name: string) => {
+    requestAnimationFrame(() => {
+      const field = dialog.current?.querySelector<HTMLElement>('[data-pdf-field="' + CSS.escape(name) + '"]');
+      const panel = field?.closest(".pdf-scroll");
+      if (!panel || !field) return;
+      const box = field.getBoundingClientRect(), view = panel.getBoundingClientRect();
+      if (box.top < view.top + 20 || box.bottom > view.bottom - 42 || box.left < view.left || box.right > view.right) {
+        field.scrollIntoView({block:"center",inline:"center"});
+      }
+    });
+  };
+  const selectField = (field: PdfAcroField) => {
+    setActiveField(field.name);
+    setPage(field.pageIndex + 1);
+    reveal(field.name);
+  };
+  const compare = conflictLatest ? Object.entries(changedFields).flatMap(([name,mine]) => {
+    const latest = conflictLatest.fields.find(f => f.name === name);
+    const old = doc?.fields.find(f => f.name === name);
+    if (latest?.editable && (latest.value === old?.value || latest.value === mine)) return [];
+    return [{ name, label: old?.label || name, mine, latest }];
+  }) : [];
+  const locked = Boolean(saving || unsynced || conflictLatest);
 
   useEffect(() => {
     if (!doc || !doc.editable) return;
@@ -217,26 +281,46 @@ export default function OrderDocumentModal({
   }, [doc, values, envReasons]);
 
   const handleFieldChange = (name: string, nextVal: string) => {
-    if (saving) return;
+    if (locked) return;
     setValues((prev) => ({ ...prev, [name]: nextVal }));
     setSaveNotice(null);
   };
 
-  const handleSave = async () => {
-    if (!doc || !doc.editable || saving || changedCount === 0) return;
+  const handleSave = async (retry = false) => {
+    if (!doc || !doc.editable || saving || conflictLatest || (retry ? !unsynced : !changedCount || unsynced)) return;
     setSaving(true);
     setSaveNotice(null);
     setConflictLatest(null);
     try {
-      const wantSync = syncOrderFields && !orderLockedForSync;
+      const fields = retry && unsynced ? unsynced : changedFields;
+      const wantSync = (retry || syncOrderFields) && !orderLockedForSync;
+      let expected = orderBaseline;
+      if (retry) {
+        if (!wantSync) throw Error("The order is locked. Reopen for review to change it.");
+        const r = await fetch('/api/projects/' + encodeURIComponent(project.id), {cache:'no-store'});
+        if (!r.ok) throw Error("Could not check the current order. Try again.");
+        const latest = await r.json() as Project;
+        if (latest.status !== orderBaseline.status || latest.folderLink !== orderBaseline.folderLink)
+          throw Error("The order status or folder changed. Reopen the order.");
+        const changes = Object.entries(fields).map(([name,value]) => {
+          const key = JOB_ORDER_TO_PROJECT_FIELD[name] as keyof Project;
+          return (doc.fields.find(f=>f.name===name)?.label || name) + ": " + (latest[key] || "(blank)") + " → " + (value || "(blank)");
+        });
+        if (!confirm("Update only the order using these saved PDF values?\n\n" + changes.join("\n"))) return;
+        expected = Object.fromEntries(ORDER_SYNC_EXPECTED_KEYS.map(key => [key, latest[key] ?? null]));
+      }
       const res = await saveProjectDocument(project.id, {
         file: doc.file.name,
+        fileId: doc.file.id,
         baseRev: doc.file.rev,
-        fields: changedFields,
+        syncOnly: retry,
+        fields,
         syncOrderFields: wantSync,
-        ...(wantSync ? { orderExpectedValues: orderBaseline } : {}),
+        ...(wantSync ? { orderExpectedValues: expected } : {}),
       });
       if (res.conflict && res.latest) {
+        if (retry) throw Error("The PDF changed again. Reopen the document and review the current values.");
+        setChoices({});
         setConflictLatest(res.latest);
         setSaveNotice({
           tone: "warn",
@@ -244,7 +328,7 @@ export default function OrderDocumentModal({
         });
         return;
       }
-      if (res.savedToDropbox && res.file && res.fields) {
+      if ((retry || res.savedToDropbox) && res.file && res.fields) {
         clearPdfDraft(project.id, fileName, doc.file.rev);
         const nextValues = Object.fromEntries(res.fields.map((f) => [f.name, f.value]));
         setDoc({ ...doc, file: res.file, fields: res.fields });
@@ -254,18 +338,25 @@ export default function OrderDocumentModal({
         );
         setImgError(false);
         setDraftRestored(false);
-        const orderMsg = res.orderSync?.attempted
-          ? res.orderSync.ok
-            ? ` Also updated ${res.orderSync.updatedFields?.length || 0} order field(s).`
-            : ` Note: Dropbox saved, but order sync failed (${res.orderSync.error || "conflict"}).`
-          : "";
-        if (res.orderSync?.ok && res.orderSync.project && onOrderSynced) {
-          onOrderSynced(res.orderSync.project);
+        if (res.orderSync?.attempted && !res.orderSync.ok) {
+          const remaining = Object.fromEntries(Object.keys(fields)
+            .filter(name => Object.hasOwn(JOB_ORDER_TO_PROJECT_FIELD, name))
+            .map(name => [name,nextValues[name]]));
+          setUnsynced(remaining);
+          setSaveNotice({tone:"warn",text:"Dropbox saved. The order was not updated. " + (res.orderSync.error || "Check the latest values.")});
+          return;
         }
-        setSaveNotice({
-          tone: res.orderSync?.attempted && !res.orderSync.ok ? "warn" : "ok",
-          text: `Saved ${res.appliedFields?.length || changedCount} field(s) to Dropbox (rev ${res.file.rev.slice(0, 8)}).${orderMsg}`,
-        });
+        setUnsynced(null);
+        const updated = res.orderSync?.project;
+        if (updated && res.orderSync?.ok) {
+          // Advance only our own successful writes. Other concurrent edits still need review.
+          const keys = [...(res.orderSync.updatedFields || []), ...(res.orderSync.invalidatedVerification ? ["plansUploaded"] : [])];
+          setOrderBaseline(old => ({ ...old, ...Object.fromEntries(keys.map(k => [k, updated[k as keyof Project] ?? null])) }));
+          onOrderSynced?.(updated);
+        }
+        setSaveNotice({tone:"ok",text: updated
+          ? "PDF and matching order fields saved." + (res.orderSync?.invalidatedVerification ? " Verify the civil plans again." : "")
+          : "Saved to Dropbox only."});
       } else if (res.noChanges) {
         setSaveNotice({ tone: "ok", text: "No changes to save." });
       }
@@ -281,14 +372,17 @@ export default function OrderDocumentModal({
 
   const handleReapplyAfterConflict = () => {
     if (!conflictLatest || !doc) return;
+    if (compare.some(c => !choices[c.name])) return;
     const oldChanges = { ...changedFields };
     clearPdfDraft(project.id, fileName, doc.file.rev);
     const merged: Record<string, string> = Object.fromEntries(conflictLatest.fields.map((f) => [f.name, f.value]));
     for (const [k, v] of Object.entries(oldChanges)) {
       const target = conflictLatest.fields.find((f) => f.name === k);
-      if (target?.editable) merged[k] = v;
+      if (target?.editable && choices[k] !== "latest") merged[k] = v;
     }
     setDoc(conflictLatest);
+    setImgError(false);
+    setPage(1);
     setValues(merged);
     setPinnedPendingNames(
       conflictLatest.fields.filter((f) => Boolean(fieldReviewReason(f, merged[f.name] ?? "", envReasons))).map((f) => f.name),
@@ -296,7 +390,7 @@ export default function OrderDocumentModal({
     setConflictLatest(null);
     setSaveNotice({
       tone: "warn",
-      text: "Loaded latest Dropbox revision with your edits reapplied. Review and click Save to Dropbox.",
+      text: "Latest revision loaded. Check the selected values before saving.",
     });
   };
 
@@ -309,15 +403,16 @@ export default function OrderDocumentModal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-5 backdrop-blur-[2px]"
+      ref={dialog} tabIndex={-1}
+      className="order-pdf fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-5 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-label={`Document viewer: ${fileName}`}
       onClick={(e) => {
-        if (e.target === e.currentTarget && !saving) onClose();
+        if (e.target === e.currentTarget) close();
       }}
     >
-      <div className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+      <div className="pdf-window flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-3">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -353,7 +448,7 @@ export default function OrderDocumentModal({
             <button
               type="button"
               onClick={() => loadDocument(true)}
-              disabled={loading || saving}
+              disabled={loading || locked || changedCount > 0}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
               title="Reload latest bytes from Dropbox"
             >
@@ -379,7 +474,7 @@ export default function OrderDocumentModal({
             )}
             <button
               type="button"
-              onClick={onClose}
+              onClick={close}
               disabled={saving}
               aria-label="Close document preview"
               className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-40"
@@ -422,14 +517,14 @@ export default function OrderDocumentModal({
           </div>
         ) : (
           <div
-            className={`grid min-h-0 flex-1 grid-cols-1 ${
-              doc.hasAcroForm ? "lg:grid-cols-[minmax(0,1.45fr)_360px]" : ""
+            className={`pdf-panes grid min-h-0 flex-1 grid-cols-1 ${
+              doc.editable ? "lg:grid-cols-[minmax(0,1.45fr)_360px]" : ""
             }`}
           >
             {/* Left pane: Actual rendered PDF canvas with real AcroForm overlays */}
             <div
               className={`flex min-h-0 flex-col bg-slate-100 ${
-                doc.hasAcroForm ? "border-b border-slate-200 lg:border-b-0 lg:border-r" : ""
+                doc.editable ? "border-b border-slate-200 lg:border-b-0 lg:border-r" : ""
               }`}
             >
               <div className="flex items-center justify-between border-b border-slate-200 bg-white/90 px-3 py-2 text-xs text-slate-600">
@@ -479,18 +574,18 @@ export default function OrderDocumentModal({
                 </div>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-auto p-4">
+              <div className="pdf-scroll min-h-0 flex-1 overflow-auto p-4">
                 <div
                   className="relative mx-auto bg-white shadow-lg ring-1 ring-slate-300/70"
                   style={{
                     width: `${zoom}%`,
-                    maxWidth: zoom === 100 ? (doc.hasAcroForm ? "680px" : "820px") : "none",
+                    maxWidth: `${(doc.editable ? 680 : 820) * zoom / 100}px`,
                   }}
                 >
                   {imgError ? (
                     <div className="flex flex-col items-center justify-center gap-2 py-24 text-center text-xs text-slate-600">
                       <AlertTriangle className="h-6 w-6 text-amber-500" />
-                      <p className="font-medium text-slate-800">Could not render page {page} image.</p>
+                      <p className="font-medium text-slate-800">Could not render page {page}. If the file changed, reopen it to check the latest revision.</p>
                       <button
                         type="button"
                         onClick={() => {
@@ -508,6 +603,7 @@ export default function OrderDocumentModal({
                       alt={`${doc.file.name} page ${page}`}
                       className="block h-auto w-full select-none"
                       draggable={false}
+                      onLoad={() => { if (activeField) reveal(activeField); }}
                       onError={() => setImgError(true)}
                     />
                   )}
@@ -541,9 +637,10 @@ export default function OrderDocumentModal({
                       return f.multiline ? (
                         <textarea
                           key={f.name}
+                          data-pdf-field={f.name}
                           aria-label={f.label}
                           value={val}
-                          disabled={saving}
+                          disabled={locked}
                           onFocus={() => setActiveField(f.name)}
                           onChange={(e) => handleFieldChange(f.name, e.target.value)}
                           style={style}
@@ -553,9 +650,10 @@ export default function OrderDocumentModal({
                         <input
                           key={f.name}
                           type="text"
+                          data-pdf-field={f.name}
                           aria-label={f.label}
                           value={val}
-                          disabled={saving}
+                          disabled={locked}
                           onFocus={() => setActiveField(f.name)}
                           onChange={(e) => handleFieldChange(f.name, e.target.value)}
                           style={style}
@@ -568,7 +666,7 @@ export default function OrderDocumentModal({
             </div>
 
             {/* Right sidebar: shown only for editable AcroForm PDFs */}
-            {doc.hasAcroForm && (
+            {doc.editable && (
             <div className="flex min-h-0 flex-col bg-white">
                 <>
                   <div className="border-b border-slate-200 px-4 py-3 space-y-2">
@@ -611,6 +709,9 @@ export default function OrderDocumentModal({
                         const reason = fieldReviewReason(f, val, envReasons);
                         const isEdited = f.editable && val !== f.value;
                         const isActive = activeField === f.name;
+                        const orderKey = JOB_ORDER_TO_PROJECT_FIELD[f.name] as keyof Project;
+                        const recorded = Object.hasOwn(JOB_ORDER_TO_PROJECT_FIELD,f.name) ? project[orderKey] : null;
+                        const candidate = typeof recorded === "string" ? documentValue(recorded).trim() : "";
                         return (
                           <div
                             key={f.name}
@@ -641,16 +742,24 @@ export default function OrderDocumentModal({
                               ) : null}
                             </div>
                             {reason && <p className="mb-1.5 text-[11px] text-amber-800">{reason}</p>}
+                            {candidate && candidate !== val.trim() && f.editable && !/^\[VERIFY\b/i.test(candidate) && (
+                              <div className="my-2 rounded-lg bg-white p-2 text-xs text-slate-700">
+                                <p className="break-words">Order · {candidate}</p>
+                                <button type="button" disabled={locked} className="text-brand-700 underline font-semibold" onClick={() => {
+                                  if (!confirm("Use this order value for " + f.label + "? Verify it applies to this site.\n\n" + candidate)) return;
+                                  selectField(f);
+                                  handleFieldChange(f.name,candidate);
+                                }}>Use order value</button>
+                              </div>
+                            )}
                             {f.multiline ? (
                               <textarea
                                 id={`pdf-field-${f.name}`}
                                 rows={2}
                                 value={val}
-                                disabled={!f.editable || saving}
-                                onFocus={() => {
-                                  setActiveField(f.name);
-                                  setPage(f.pageIndex + 1);
-                                }}
+                                disabled={!f.editable || locked}
+                                onFocus={() => selectField(f)}
+                                onClick={() => selectField(f)}
                                 onChange={(e) => handleFieldChange(f.name, e.target.value)}
                                 className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-brand-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
                               />
@@ -659,11 +768,9 @@ export default function OrderDocumentModal({
                                 id={`pdf-field-${f.name}`}
                                 type="text"
                                 value={val}
-                                disabled={!f.editable || saving}
-                                onFocus={() => {
-                                  setActiveField(f.name);
-                                  setPage(f.pageIndex + 1);
-                                }}
+                                disabled={!f.editable || locked}
+                                onFocus={() => selectField(f)}
+                                onClick={() => selectField(f)}
                                 onChange={(e) => handleFieldChange(f.name, e.target.value)}
                                 className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-brand-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
                               />
@@ -675,7 +782,10 @@ export default function OrderDocumentModal({
                   </div>
 
                   {doc.editable && (
-                    <div className="space-y-2.5 border-t border-slate-200 bg-slate-50 px-4 py-3">
+                    <div className="pdf-footer space-y-2.5 border-t border-slate-200 bg-slate-50 px-4 py-3">
+                      {changedCount > 0 && <p className="lg:hidden text-xs font-medium text-amber-800">
+                        {draftSavedOk ? `Draft saved locally (${changedCount})` : `Unsaved edits (${changedCount})`}
+                      </p>}
                       {orderLockedForSync ? (
                         <p className="text-[11px] text-slate-500">
                           PDF-only save · order is already {project.status}
@@ -685,7 +795,7 @@ export default function OrderDocumentModal({
                           <input
                             type="checkbox"
                             checked={syncOrderFields}
-                            disabled={saving}
+                            disabled={locked}
                             onChange={(e) => setSyncOrderFields(e.target.checked)}
                             className="h-3.5 w-3.5 rounded border-slate-300 text-brand-600 disabled:opacity-50"
                           />
@@ -704,26 +814,34 @@ export default function OrderDocumentModal({
                           }`}
                         >
                           {saveNotice.text}
-                          {conflictLatest && (
-                            <button
-                              type="button"
-                              onClick={handleReapplyAfterConflict}
-                              className="mt-1.5 block font-semibold underline"
-                            >
-                              Reapply my edits to latest revision ({conflictLatest.file.rev.slice(0, 8)})
-                            </button>
-                          )}
+                        </div>
+                      )}
+                      {unsynced && <div className="text-xs space-y-1">
+                        <p className="break-words">Pending order update · {Object.keys(unsynced).map(n => doc.fields.find(f => f.name === n)?.label).join(", ")}</p>
+                        <button disabled={saving} onClick={() => void handleSave(true)} className="underline font-semibold text-brand-700">Review and retry order sync</button>
+                        <button disabled={saving} onClick={() => {setUnsynced(null);setSaveNotice({tone:"warn",text:"Saved to Dropbox only."});}} className="ml-2 underline">Keep PDF only</button>
+                      </div>}
+                      {conflictLatest && (
+                        <div className="space-y-2 text-xs">
+                          {compare.map(({name,label,mine,latest}) => <fieldset key={name}>
+                            <legend className="font-semibold">{label}</legend>
+                            {(["latest","mine"] as const).map(choice => <label key={choice} className="flex items-start gap-2 py-2 break-all">
+                              <input type="radio" name={"pick-"+name} disabled={choice==="mine" && !latest?.editable} checked={choices[name]===choice} onChange={()=>setChoices(prev=>({...prev,[name]:choice}))} />
+                              {choice==="mine" ? "My edit · " + (mine || "(blank)") : "Dropbox · " + (latest?.value || "(blank or removed)")}
+                            </label>)}
+                          </fieldset>)}
+                          <button type="button" disabled={compare.some(c=>!choices[c.name])} onClick={handleReapplyAfterConflict} className="font-semibold underline disabled:opacity-50">Load latest with selected edits</button>
                         </div>
                       )}
                       <button
                         type="button"
                         onClick={() => void handleSave()}
-                        disabled={saving || changedCount === 0}
+                        disabled={locked || changedCount === 0}
                         className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {saving ? (
                           <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Saving to Dropbox...
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" /> {unsynced ? "Checking order…" : "Saving to Dropbox…"}
                           </>
                         ) : (
                           `Save to Dropbox${changedCount > 0 ? ` (${changedCount})` : ""}`

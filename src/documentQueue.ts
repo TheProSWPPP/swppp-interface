@@ -61,9 +61,17 @@ export function documentStatusLabel(status: ProjectStatus | string | undefined):
   }
 }
 
+// A review filter only. Do not mark historical jobs complete or automatically retry them.
+export function historicalApproval(p: Pick<Project, "status"> & Partial<Project>, now = new Date()) {
+  const due = parseWallDate(p.dueDate);
+  const cutoff = new Date(now);
+  cutoff.setDate(cutoff.getDate() - 30);
+  return p.status === "Approved for Generation" && p.generationState === "legacy" && !!due && due < cutoff;
+}
+
 export function countDocumentGroups(projects: Pick<Project, "status">[]): Record<DocumentGroup, number> {
   const counts: Record<DocumentGroup, number> = { new: 0, review: 0, progress: 0, ready: 0 };
-  for (const p of projects) counts[documentGroup(p.status)]++;
+  for (const p of projects) counts[historicalApproval(p) ? "review" : documentGroup(p.status)]++;
   return counts;
 }
 

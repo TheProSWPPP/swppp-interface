@@ -48,3 +48,12 @@ it('preserves unrelated local edits when resolving a field conflict against late
  expect(baseline).toMatchObject({phone:'server phone edit',waterway:'Old river',status:'Generated'});
  expect(changedProjectFields(baseline,form)).toEqual({patch:{id:'1',waterway:'My river edit'},expected:{waterway:'Old river'}});
 });
+
+it('keeps unrelated edits without reapplying a sign-off to another site',()=>{
+ const saved={...base,county:'Green',plansUploaded:false};
+ const local={...saved,plansUploaded:true,phone:'new number'};
+ const server={...saved,county:'Blue'};
+ const resolved=mergeConflictResolution(local,saved,server,['county']);
+ expect(resolved.form).toMatchObject({county:'Blue',plansUploaded:false,phone:'new number'});
+ expect(changedProjectFields(resolved.baseline,resolved.form).patch).toEqual({id:'1',phone:'new number'});
+});

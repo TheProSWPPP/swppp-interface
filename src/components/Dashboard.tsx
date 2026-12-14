@@ -1,3 +1,4 @@
+import type { LeaveOrder } from "../orderNavigation";
 import type {ProjectSaver} from '../projectPersistence';
 import { useState, useEffect, useRef } from "react";
 import type { Project } from "../data";
@@ -8,6 +9,9 @@ import { AlertCircle, RotateCcw } from "lucide-react";
 import { StatCardsSkeleton, ListRowsSkeleton, Skeleton } from "./Skeleton";
 
 interface DashboardProps {
+  orderId: string | null;
+  leaveOrder: LeaveOrder;
+  openOrder: (id: string | null) => void;
   projects: Project[];
   isLoading?: boolean;
   loadError?: boolean;
@@ -19,7 +23,7 @@ interface DashboardProps {
 }
 
 export default function Dashboard({
-  projects,
+  projects, orderId: selectedProjectId, leaveOrder, openOrder,
   isLoading,
   loadError,
   onRetry,
@@ -29,15 +33,15 @@ export default function Dashboard({
   onBulkDeleteProjects,
 }: DashboardProps) {
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilterState] = useState<"all" | DocumentGroup>("all");
+  const [statusFilter, setStatusFilterState] = useState<"all" | "historical" | DocumentGroup>("all");
   const [shown, setShown] = useState(DOCUMENT_PAGE_SIZE);
   const queueScrollY = useRef<number | null>(null);
 
-  const setStatusFilter = (value: "all" | DocumentGroup) => {
+  const setStatusFilter = (value: "all" | "historical" | DocumentGroup) => {
     setStatusFilterState(value);
     setShown(DOCUMENT_PAGE_SIZE);
   };
@@ -74,26 +78,7 @@ export default function Dashboard({
         setDetailLoading(false);
       });
     return () => controller.abort();
-  }, [selectedProjectId]);
-
-  // Restore selected project from URL hash on initial load
-  useEffect(() => {
-    const match = window.location.hash.match(/^#project-(.+)$/);
-    if (match && match[1] !== selectedProjectId) {
-      setSelectedProjectId(match[1]);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Sync hash with browser back button
-  useEffect(() => {
-    const handlePop = () => {
-      const match = window.location.hash.match(/^#project-(.+)$/);
-      setSelectedProjectId(match ? match[1] : null);
-    };
-    window.addEventListener("popstate", handlePop);
-    return () => window.removeEventListener("popstate", handlePop);
-  }, []);
+  }, [selectedProjectId, retry]);
 
   // Restore queue scroll position after returning from an order
   useEffect(() => {
@@ -106,18 +91,10 @@ export default function Dashboard({
 
   const openProject = (project: Project) => {
     queueScrollY.current = window.scrollY;
-    setSelectedProject(null);
-    setSelectedProjectId(project.id);
-    window.location.hash = `project-${project.id}`;
-    window.scrollTo({ top: 0, behavior: "instant" });
+    openOrder(project.id);
   };
 
-  const closeProject = () => {
-    setSelectedProjectId(null);
-    setSelectedProject(null);
-    setDetailError("");
-    history.replaceState(null, "", window.location.pathname + window.location.search);
-  };
+  const closeProject = () => openOrder(null);
 
   if (isLoading && !selectedProjectId && projects.length === 0) {
     return (
@@ -183,9 +160,7 @@ export default function Dashboard({
               <button
                 type="button"
                 onClick={() => {
-                  const id = selectedProjectId;
-                  setSelectedProjectId(null);
-                  setTimeout(() => setSelectedProjectId(id), 0);
+                  setRetry(n => n + 1);
                 }}
                 className="rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
               >
@@ -196,6 +171,7 @@ export default function Dashboard({
         ) : (
           <ProjectDetail
             key={selectedProject.id}
+            leaveOrder={leaveOrder}
             project={selectedProject}
             onBack={closeProject}
             onSyncExternalProject={(synced) => {

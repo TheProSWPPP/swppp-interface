@@ -1,5 +1,5 @@
 import {requestProjectSave,type ProjectPatch} from './projectPersistence';
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { type Project } from "./data";
 import Dashboard from "./components/Dashboard";
 import ArchiveList from "./components/ArchiveList";
@@ -26,20 +26,33 @@ function App() {
   const [user, setUser] = useState<SdrUser | null>(() => getToken() ? getUser() : null);
   const { toasts, push, dismiss } = useToasts();
 
-  // Keep URL hash in sync with view; allow back/forward to navigate
-  const setView = (v: WorkspaceView) => {
-    setViewState(v);
-    if (window.location.hash !== `#/${v}`) {
-      window.history.pushState(null, "", `#/${v}`);
-    }
-  };
+  const [orderId, setOrderId] = useState(() => location.hash.match(/^#project-(.+)$/)?.[1] ?? null);
+  const leaveOrder = useRef<null | (() => Promise<boolean>)>(null);
+  const activeHash = useRef(location.hash || "#/" + view);
+  const navigation = useRef(0);
 
-  // Navigate + close any open nav surface
-  const go = (v: WorkspaceView) => {
-    setView(v);
+  const navigate = async (target: string, browser = false) => {
+    const attempt = ++navigation.current;
+    const previous = activeHash.current;
+    if (previous === target) return;
+    if (leaveOrder.current) {
+      const ok = await leaveOrder.current();
+      if (attempt !== navigation.current) return;
+      if (!ok) {
+        if (browser) history.pushState(null, "", previous);
+        return;
+      }
+    }
+    activeHash.current = target;
+    if (!browser) history.pushState(null, "", target);
+    setOrderId(target.match(/^#project-(.+)$/)?.[1] ?? null);
+    setViewState(readWorkspaceView(target));
     setUser(getToken() ? getUser() : null);
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
+  const go = (v: WorkspaceView) => { void navigate("#/" + v); };
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
 
   useEffect(() => {
     const sync = () => setUser(getToken() ? getUser() : null);
@@ -54,7 +67,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const onPop = () => setViewState(readWorkspaceView(window.location.hash));
+    const onPop = () => { void navigateRef.current(location.hash || "#/dashboard", true); };
     window.addEventListener("popstate", onPop);
     window.addEventListener("hashchange", onPop);
     // Ensure hash reflects initial state
@@ -157,6 +170,9 @@ function App() {
         {view === "interface-review" && import.meta.env.DEV && <InterfaceReview onNavigate={go} />}
         {view === "dashboard" && (
           <Dashboard
+            orderId={orderId}
+            leaveOrder={leaveOrder}
+            openOrder={id => { void navigate(id ? "#project-" + id : "#/dashboard"); }}
             projects={projects}
             isLoading={isLoading}
             loadError={loadError}

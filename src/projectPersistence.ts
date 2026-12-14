@@ -1,3 +1,4 @@
+import {planSourcesChanged} from "./orderReview";
 import type {Project} from './data';
 import {lookupSourceFields,validateLookupMetadata,type LookupProvenance} from './projectRetrigger';
 export type ProjectPatch = Partial<Project> & {id:string};
@@ -50,5 +51,8 @@ export function mergeConflictResolution(current:Project,base:Project,server:Proj
    (form as unknown as Record<string,unknown>)[key]=current[key];
   }
  }
+ // Never replay a local sign-off against someone else's changed site.
+ if(planSourcesChanged(base,server)) form.plansUploaded=server.plansUploaded;
+ if(planSourcesChanged(server,form) && form.plansUploaded) form.plansUploaded=false;
  return {form,baseline};
 }

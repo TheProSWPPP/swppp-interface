@@ -53,6 +53,7 @@ export interface SavePdfResult {
   latest?: InspectedPdfDocument;
   orderSync?: {
     attempted: boolean;
+    invalidatedVerification?: boolean;
     ok: boolean;
     updatedFields?: string[];
     error?: string;
@@ -103,6 +104,8 @@ export async function saveProjectDocument(
   projectId: string,
   payload: {
     file: string;
+    fileId: string;
+    syncOnly?: boolean;
     baseRev: string;
     fields: Record<string, string>;
     syncOrderFields?: boolean;

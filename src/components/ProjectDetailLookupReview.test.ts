@@ -44,7 +44,8 @@ describe('project lookup review visibility', () => {
   it.each(['inferred', 'no-operator-found'])('requires jurisdiction review for %s MS4 history', status => {
     const html = render({ environmentLookupStatus: { ms4: status } });
     expect(html).toContain('Lookup review');
-    expect(html).toContain('staff should verify jurisdiction and operator');
+    expect(html.match(/staff should verify jurisdiction and operator/g)).toHaveLength(1);
+    expect(html).toContain('aria-label="Lookup review · MS4 operator"');
     expect(html).not.toContain('No MS4 jurisdiction');
     expect(html).not.toContain('MS4 not required');
   });

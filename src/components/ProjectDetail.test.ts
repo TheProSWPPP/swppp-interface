@@ -50,7 +50,7 @@ function render(overrides: Partial<Project> = {}) {
 }
 
 function sections(html: string) {
-  const documents = html.split("Documents to be Generated")[1]?.split("Financials")[0] ?? "";
+  const documents = html.split('id="order-documents"')[1]?.split("</section>")[0] ?? "";
   const quickLinks = html.split("Quick Links")[1]?.split("Status &amp; Actions")[0] ?? "";
   const rows = documents
     .split('<div class="flex flex-col border rounded-xl')
@@ -215,7 +215,7 @@ describe("document link availability", () => {
 describe("OPS document output evidence", () => {
   it("keeps a Generated milestone separate from individual file evidence and approval actions", () => {
     const html = render({ status: "Generated", generationNote: "MS4 source needs staff review", folderLink: "https://example.invalid/folder" });
-    expect(html).toContain("Automated generation recorded. Check individual file links and review notes below");
+    expect(html).toContain("Automated generation recorded. Check the files in Documents");
     expect(html).toContain("0 of 4 file links recorded");
     expect(html).toContain("Project status and folder links do not confirm document contents or customer delivery.");
     expect(html).toContain("MS4 source needs staff review");
@@ -224,7 +224,7 @@ describe("OPS document output evidence", () => {
     expect(html).not.toContain("Awaiting Approval");
     expect(html).not.toContain("Approve &amp; Generate");
     expect(html).not.toContain("Re-trigger Generation");
-    expect(html).not.toContain("Approval recorded. Check individual file links below.");
+    expect(html).not.toContain("Approval recorded. Check the files in Documents.");
     expect(html).not.toContain("Regenerating Data");
     expect(html).toMatch(/Company Name<\/label><input[^>]*disabled=""/);
   });
