@@ -110,6 +110,7 @@ import { pollInboxReplies, relinkHeldReplies, classifyInbound, createReplyAction
 import { hasRecentReply } from "./lib/recentReply.js";
 import { sequencePaused } from "./lib/apolloSequenceState.js";
 import { withJobRun } from "./lib/sdrJobRuns.js";
+import { scheduleRefresh } from "./lib/sdrRefreshSchedule.js";
 import { crmLifecycleEnabled, verifyCrmLead } from "./lib/sdrCrmGuard.js";
 import { enrollmentRetryEnabled, beginEnrollmentAttempt, recordEnrollmentAttempt, listDueEnrollmentRetries, renewEnrollmentLease } from "./lib/sdrEnrollmentRetry.js";
 import { refreshRetryDraft } from "./lib/sdrRetryDraftRefresh.js";
@@ -1345,12 +1346,13 @@ function trackSdrJob(job,work) {
     : work();
 }
 
-// Pipedrive → sdr_lead_state sync: once shortly after boot, then every 6h.
+// Pipedrive → sdr_lead_state sync: resume the six-hour schedule across restarts.
 // Non-blocking; failures are logged and retried on the next tick.
 if (process.env.DATABASE_URL && process.env.PIPEDRIVE_API_TOKEN) {
   const runSync = () =>
     trackSdrJob("crm", () => syncLeadState(pool,{companyId:process.env.SDR_CRM_COMPANY_ID}))
       .then(async (r) => {
+        if (r?.skipped) return r; // The worker holding the lock owns all follow-up work.
         console.log("[sync] sdr_lead_state:", JSON.stringify(r));
         // Right after a sync, prune queued drafts whose contact was emailed in Pipedrive
         // since we drafted them (so a rep never approves an already-contacted lead).
@@ -1407,7 +1409,12 @@ if (process.env.DATABASE_URL && process.env.PIPEDRIVE_API_TOKEN) {
         }
       })
       .catch((e) => console.error("[sync] sdr_lead_state failed:", e.message));
-  setTimeout(runSync, 30_000);
+  if (process.env.SDR_JOB_OBSERVABILITY_ENABLED === "true") {
+    void scheduleRefresh(pool, 'crm', runSync);
+  } else {
+    setTimeout(runSync, 30_000);
+    setInterval(runSync, 6 * 60 * 60 * 1000);
+  }
   // Warm the existing-customer index off the send path, so the first approve-and-send of the
   // day is not the thing paying for ~32 pages of Pipedrive orgs. Non-fatal: the gate fetches
   // on demand and fails open if this never completes.
@@ -1418,7 +1425,6 @@ if (process.env.DATABASE_URL && process.env.PIPEDRIVE_API_TOKEN) {
       ),
     45_000,
   );
-  setInterval(runSync, 6 * 60 * 60 * 1000);
 }
 
 // Send-mode enrollment: enroll each freshly-created auto draft by calling the SAME
@@ -7925,8 +7931,7 @@ if((process.env.SDR_SALES_SOURCE==='orders'||process.env.SDR_ORDER_FACTS_ENABLED
       res.status(502).json({ error: err?.message || 'orders_refresh_failed' });
     }
   });
-  setTimeout(()=>{runOrderFacts().catch(()=>{});},30_000);
-  setInterval(()=>{runOrderFacts().catch(()=>{});},6*60*60*1000);
+  void scheduleRefresh(pool, 'orders', () => runOrderFacts().catch(()=>{}));
 }
 // END OBSERVATION ADDITION
 // BEGIN OBSERVATION ADDITION
