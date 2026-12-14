@@ -1,0 +1,17 @@
+.order-readiness button.request-trigger { justify-content:center; min-height:42px; margin-top:12px; background:white; border:1px solid #c8dce9; }
+.order-readiness button.request-trigger:hover { background:#f9fdff; text-decoration:none; border-color:#84b1d0; }
+.order-readiness button.request-trigger:disabled { opacity:.55; cursor:wait; }
+.request-dialog { margin:auto; padding:20px 24px; width:min(600px,94vw); max-height:92dvh; border:1px solid var(--queue-line); border-radius:16px; background:white; color:var(--queue-ink); box-shadow:0 20px 80px #102e4c40; }
+.request-dialog::backdrop { background:#10243865; backdrop-filter:blur(3px); }
+.request-dialog :is(.request-top,form>div,footer) { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.request-dialog h3 { font-weight:700; font-size:19px; letter-spacing:-.4px; }
+.order-readiness .request-dialog button { min-height:40px; width:fit-content; padding:0 5px; gap:6px; flex:none; }
+.request-dialog p,.request-dialog footer { color:var(--queue-soft); font-size:13px; }
+.request-dialog .request-contact { margin:14px 0 6px; padding:10px 12px; background:#f2f7fb; border-radius:8px; }
+.request-dialog .request-contact strong { display:inline; margin-left:6px; font-size:13px; }
+.request-dialog label { font-weight:650; }
+.order-workspace .order-sheet .request-dialog textarea { resize:vertical; line-height:1.55; min-height:160px; height:min(38vh,330px); }
+.order-workspace .order-sheet .request-dialog :is(input,textarea) { width:100%; display:block; margin-bottom:8px; }
+.request-dialog footer { margin-top:14px; }
+.order-readiness .request-dialog footer button { padding:0 20px; background:var(--queue-blue); color:white; }
+@media(max-width:645px) { .request-dialog {padding:12px 16px;} }

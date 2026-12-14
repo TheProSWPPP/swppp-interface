@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Archive, ArrowDownWideNarrow, ChevronRight, Search, X, Inbox, ListChecks } from "lucide-react";
+import { queueReview } from "../../lib/orderIntake.js";
+import {
+  ListTodo,
+  Archive,
+  ArrowDownWideNarrow,
+  ChevronRight,
+  Search,
+  X,
+  Inbox,
+  ListChecks,
+} from "lucide-react";
 import {
   DAILY_REVIEW_DAYS,
   DOCUMENT_GROUPS,
@@ -41,9 +51,24 @@ const filters = [
 ] as const;
 const monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
 const time = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
+function QueueReview({ project }: { project: Project & { queueReview?: string[] } }) {
+  // List summaries omit the narratives. Only recompute from a full order after a staff edit.
+  const checks =
+    project.queueReview ?? (Object.hasOwn(project, "specialRequirements") ? queueReview(project) : []);
+  if (!checks.length) return null;
+  return (
+    <span className="queue-review-line">
+      <ListTodo size={15} aria-hidden="true" />
+      <span>
+        <span className="sr-only">Staff checks. </span>
+        {checks.join(" · ")}
+      </span>
+    </span>
+  );
+}
+
 function OrderOptions({ project: p }: { project: Project }) {
   const options = [
-    [p["24hrTurnaround"], "24hr Turnaround"],
     [p.needHardCopy, "Hard Copy"],
     [p.certifiedInspection, "Certified"],
     [p.eportalAccess, "E-Portal"],
@@ -248,8 +273,8 @@ export default function ProjectList(props: ProjectListProps) {
         )}
         {statusFilter === "older" && (
           <p className="queue-hint">
-            Pending reviews received at least {DAILY_REVIEW_DAYS} days ago and legacy approvals over 30
-            days past due.{" "}
+            Pending reviews received at least {DAILY_REVIEW_DAYS} days ago and legacy approvals over 30 days
+            past due.{" "}
             <button type="button" onClick={() => changeFilter("historical")}>
               Past approvals only ({counts.historical})
             </button>
@@ -315,7 +340,10 @@ export default function ProjectList(props: ProjectListProps) {
                   ? monthDay.format(due)
                   : formatDay(p.dueDate);
               const hasTime = due && /[T ]\d\d:\d\d/.test(p.dueDate || "");
-              const highlight = !historical && group !== "ready" && (today || bucket === 1);
+              const active = !historical && group !== "ready";
+              const rush = isOrderOptionSelected(p["24hrTurnaround"]);
+              const overdue = active && (bucket === 1 || (today && hasTime && due < now));
+              const highlight = active && (today || overdue || rush);
               const checked = selected.includes(p.id);
               return (
                 <button
@@ -351,6 +379,13 @@ export default function ProjectList(props: ProjectListProps) {
                     data-priority={highlight}
                     title={"Due " + formatDueDate(p.dueDate, true)}
                   >
+                    {(rush || overdue) && (
+                      <span className="queue-priority">
+                        {rush && (active ? "24h rush" : "24hr Turnaround")}
+                        {rush && overdue && " · "}
+                        {overdue && "Overdue"}
+                      </span>
+                    )}
                     <span className="queue-due-label">Due </span>
                     {today ? "Today" : date}
                     {hasTime && <small>{time.format(due)}</small>}
@@ -362,6 +397,7 @@ export default function ProjectList(props: ProjectListProps) {
                   ) : (
                     <ChevronRight className="queue-arrow" size={17} />
                   )}
+                  <QueueReview project={p} />
                 </button>
               );
             })}

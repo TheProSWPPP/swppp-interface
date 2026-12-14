@@ -1,3 +1,5 @@
+import MissingInfoDraft from "./MissingInfoDraft";
+import { isIntakeOrder } from "../../lib/orderIntake.js";
 import { ChevronRight } from "lucide-react";
 import type { Project } from "../data";
 import type { ProjectDropboxFile } from "../lib/projectDocumentsApi";
@@ -17,7 +19,7 @@ interface Props {
 
 export default function OrderReadiness({ project, review, files, folder, pending }: Props) {
   const retry = project.status === "Generation Incomplete" || project.status === "Generation Failed";
-  const preparing = retry || ["New", "", "Processing", "Pending Review"].includes(project.status);
+  const preparing = isIntakeOrder(project);
   const manual = project.isIndustrial || project.status === "Manual Processing";
   const inputs = preparing ? inputChecks(project, review) : [];
   const delivery =
@@ -51,6 +53,7 @@ export default function OrderReadiness({ project, review, files, folder, pending
                 </div>
               ),
           )}
+          <MissingInfoDraft project={project} pending={!!pending} />
           {!pending && !inputs.length && (
             <p>No gaps detected in the checked fields. Review the order before approval.</p>
           )}
