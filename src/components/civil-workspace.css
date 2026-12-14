@@ -123,7 +123,11 @@
 .order-workspace .order-value-toggle {font-weight:680;min-height:36px}
 .order-workspace .order-readiness {padding:17px 18px;border-radius:12px;background:#f1f7fa;color:#456079}
 .order-readiness strong {font:760 15px var(--title-font);letter-spacing:-.02em}
-.order-readiness .package-meter {height:6px;display:flex;gap:5px;margin:13px 0 10px}
+.order-readiness .prep-count {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 8px}
+.order-readiness .prep-count span[data-ready=true] {color:#096858;font-weight:700}
+.order-readiness .package-meter {height:6px;display:flex;gap:5px;margin:8px 0 14px}
+.order-readiness .prep-print span {color:var(--queue-ink)}
+.order-readiness .prep-hint {margin-top:12px;font-size:12px;line-height:1.55}
 .package-meter i {flex:1;background:#d6e2eb;border-radius:10px;transform-origin:left}
 .package-meter i[data-filled=true] {background:#159588}
 .order-readiness li {padding:10px 0 4px}

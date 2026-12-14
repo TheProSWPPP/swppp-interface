@@ -12,7 +12,9 @@ import OrderDocumentModal from "./OrderDocumentModal";
 import { listProjectDocuments, type ProjectDropboxFile } from "../lib/projectDocumentsApi";
 import { focusOrderSection } from "../orderSectionFocus";
 import "./order-workspace.css";
-import { orderFiles, documentReviewNote } from "../orderFiles";
+import { orderFiles } from "../orderFiles";
+import { preparationNote } from "../orderReadiness";
+import { isIntakeOrder } from "../../lib/orderIntake.js";
 import {changedProjectFields,reconcileProjectSave,preserveDirtyBaseline,mergeConflictResolution,type ProjectSaver} from '../projectPersistence';
 import { useState, useEffect, useRef } from "react";
 import type { Project } from "../data";
@@ -302,7 +304,13 @@ export default function ProjectDetail({
     return <p role="note" aria-label={warning ? "Lookup review · " + check.name : undefined}
       className="text-xs leading-relaxed text-amber-800">{check.detail}</p>;
   };
-  const generationNote = documentReviewNote(project.generationNote);
+  const planInSummary = folderState === "ready" && !isIntakeOrder(formData) &&
+    documentTargets.includes("SWPPP") && !folderKeys.has("swppp") && !currentResults?.swppp;
+  const generationNote = preparationNote(
+    project,
+    planInSummary && project.generationState !== "stale",
+    review.siteWarnings.length > 0 || review.checks.some(check => !check.resolved),
+  );
 
   useEffect(() => {
     const previous = baseline.current;
@@ -1723,6 +1731,7 @@ export default function ProjectDetail({
                   project.stateTemplateId || project.stateTemplateName,
                   doc,
                 );
+                if (doc === "SWPPP" && planInSummary && !templateLink) return null;
 
                 return (
                   <div

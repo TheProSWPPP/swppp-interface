@@ -2,7 +2,7 @@ import { stateCheckHold } from "../lib/stateCheckHold.js";
 import type { Project } from "./data";
 import { finishBeforeStart, parseWallDate } from "./documentQueue";
 import type { ProjectDropboxFile } from "./lib/projectDocumentsApi";
-import { orderFiles } from "./orderFiles";
+import { documentReviewNote, orderFiles } from "./orderFiles";
 import { hasRecordedAcreage, type OrderEnvironmentReview } from "./orderReview";
 import { STATE_TEMPLATES, isAutomatedDocument } from "./templates";
 import { toDateInputFormat } from "./utils";
@@ -45,32 +45,54 @@ export function inputChecks(p: Project, review: OrderEnvironmentReview) {
   return checks;
 }
 
-// Folder matches describe filenames only. A matching PDF can predate a failed run.
+const planReview = "Remaining package documents need OPS review: SWPPP.";
+const environmentalReview = "Environmental lookup notes need staff review.";
+
+// Remove only the standard notices that already have a visible status elsewhere.
+// Never edit the stored generation note, or hide additional instructions.
+export function preparationNote(project: Project, planShown: boolean, environmentShown: boolean) {
+  let note = documentReviewNote(project.generationNote);
+  if (!note || !planShown) return note;
+  if (note === planReview) return undefined;
+  if (note.startsWith(planReview + " ") || note.startsWith(planReview + "\n")) {
+    note = note.slice(planReview.length).trim();
+  }
+  return environmentShown && note === environmentalReview ? undefined : note;
+}
+
+// The SWPPP is a separate staff task, not part of the automated PDF count.
+// A matching filename can predate a failed run or a change to the order.
 export function deliveryChecks(p: Project, folder: Pick<ProjectDropboxFile, "documentKey">[] | null) {
   const { targets, keys, jobLink } = orderFiles(p);
   const outputs = p.generationState === "current" ? p.generation?.outputs : undefined;
   const issues: { name: string; reason: string }[] = [];
+  let total = 0;
   let matches = 0;
   for (const name of targets) {
     const key = keys[name];
     const receipt = outputs?.[key];
     const count = folder?.filter((f) => f.documentKey === key).length;
-    if (count) matches++;
+    const automated = isAutomatedDocument(name);
+    if (automated) total++;
     let reason = "";
     if (receipt && receipt.outcome !== "produced") {
       reason = {
         failed: "Generation failed",
         not_configured: "Not configured",
-        review_required: "Staff review requested",
+        review_required: key === "swppp" ? "Awaiting OPS review" : "Staff review requested",
       }[receipt.outcome];
     } else if (count && count > 1) reason = "Choose from " + count + " PDFs";
     else if (!count) {
       if (receipt?.outcome === "produced") reason = "Check recorded output";
       else if (key === "job_order" && jobLink) reason = "Check recorded link";
-      else if (!isAutomatedDocument(name) && key !== "swppp") reason = "Check manually";
-      else if (folder !== null) reason = "No matching PDF";
+      else if (key === "swppp" && folder !== null) {
+        reason = documentReviewNote(p.generationNote)?.startsWith(planReview) && p.generationState !== "stale"
+          ? "Awaiting OPS review" : "Check with OPS";
+      } else if (!automated && key !== "swppp") reason = "Check manually";
+      else if (folder !== null) reason = "Check Dropbox for this PDF";
     }
     if (reason) issues.push({ name, reason });
+    else if (automated && count === 1) matches++;
   }
-  return { issues, matches, total: targets.length };
+  return { issues, matches, total };
 }

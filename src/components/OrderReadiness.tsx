@@ -26,6 +26,9 @@ export default function OrderReadiness({ project, review, files, folder, pending
     (!preparing || retry) && folder !== "loading"
       ? deliveryChecks(project, folder === "ready" ? files : null)
       : null;
+  const hardCopy = isOrderOptionSelected(project.needHardCopy);
+  const readyForReview = project.status === "Generated" && !manual && knownTemplate(project) &&
+    project.generationState !== "stale" && delivery && delivery.matches === delivery.total;
   const sections = [
     { label: "Required for approval", items: inputs.filter((i) => i.required) },
     { label: "Review", items: inputs.filter((i) => !i.required) },
@@ -61,34 +64,39 @@ export default function OrderReadiness({ project, review, files, folder, pending
       )}
       {(!preparing || retry) && (
         <>
-          <strong>{retry ? "Last attempt" : "Before delivery"}</strong>
+          <strong>{retry ? "Last attempt" : "Document preparation"}</strong>
           {manual && <p>Confirm the document list with the staff handling this order.</p>}
           {delivery && (
             <>
-              {folder==="ready" && delivery.total>0 && <div className="package-meter" aria-hidden="true">
-                {Array.from({length:delivery.total},(_,i)=><i key={i} data-filled={i<delivery.matches} />)}
-              </div>}
-              <p>
-                {folder === "ready"
-                  ? delivery.matches + " of " + delivery.total + " document types matched by PDF name."
-                  : folder === "none"
-                    ? "No project folder linked."
-                    : "Folder contents unverified."}
-              </p>
-              {delivery.issues.length > 0 && (
+              {folder === "ready" ? (
+                <>
+                  <div className="prep-count">
+                    <b>Automated documents</b>
+                    <span data-ready={!!readyForReview}>
+                      {delivery.matches} of {delivery.total} {readyForReview ? "ready for review" : "matched"}
+                    </span>
+                  </div>
+                  <div className="package-meter" aria-hidden="true">
+                    {Array.from({ length: delivery.total }, (_, i) => (
+                      <i key={i} data-filled={i < delivery.matches} />
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p>{folder === "none" ? "No project folder linked." : "Folder contents unverified."}</p>
+              )}
+              {(delivery.issues.length > 0 || hardCopy) && (
                 <ul>
                   {delivery.issues.map(({ name, reason }) => (
                     <li key={name}>
-                      <b>{name}</b>
+                      <b>{name === "SWPPP" ? "SWPPP plan" : name}</b>
                       <span>{reason}</span>
                     </li>
                   ))}
+                  {hardCopy && <li className="prep-print"><b>Hard copy</b><span>Requested</span></li>}
                 </ul>
               )}
-              {isOrderOptionSelected(project.needHardCopy) && (
-                <p>Hard copy requested. Confirm printing and delivery.</p>
-              )}
-              {folder === "ready" && <p>Check file contents and versions before sending.</p>}
+              {folder === "ready" && <p className="prep-hint">Based on Dropbox filenames. Check contents and versions before sending.</p>}
             </>
           )}
         </>
