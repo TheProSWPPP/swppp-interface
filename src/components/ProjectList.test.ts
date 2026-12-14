@@ -39,6 +39,22 @@ describe("ProjectList", () => {
     make(200, "Pending Review"),
   ];
 
+  it("opens on all projects in received order even when due dates disagree", () => {
+    const html = render([
+      { ...make(1, "Pending Review"), dateReceived: "11/30/26", dueDate: "2026-12-30" },
+      { ...make(2, "Generated"), dateReceived: "2026-12-11 13:15:00", dueDate: "2026-12-01" },
+      { ...make(3, "Ready"), dateReceived: "2026-12-11 15:00:00", dueDate: "2026-12-05" },
+      { ...make(4, "Pending Review"), dateReceived: "unknown", dueDate: "2026-12-10" },
+    ]);
+    expect(html).toContain('<option value="newest" selected="">Newest first</option>');
+    expect([...html.matchAll(/data-project-id="([^"]+)"/g)].map((m) => m[1])).toEqual([
+      "p3",
+      "p2",
+      "p1",
+      "p4",
+    ]);
+  });
+
   it("filter counts include every listed status", () => {
     const html = render(projects);
     expect(html).toContain('aria-label="Generated / ready (30)"');
@@ -140,19 +156,27 @@ describe("queue sorting and search", () => {
     });
     expect(history.rows.map((r) => r.project.id)).toEqual(["p4"]);
   });
-  it("uses calendar days and keeps undated orders, failures and active jobs visible", () => {
+  it("uses receipt days for pending reviews, preserving undated orders, failed runs and active jobs", () => {
     const input = [
-      { ...make(1, "Pending Review"), dueDate: "2026-11-14 00:01:00" },
-      { ...make(2, "Pending Review"), dueDate: "11/13/26" },
-      { ...make(3, "Pending Review"), dueDate: "unknown" },
+      { ...make(1, "Pending Review"), dateReceived: "2026-12-01 00:00:00", dueDate: "2026-10-10" },
+      { ...make(2, "Pending Review"), dateReceived: "2026-11-30 23:59:59", dueDate: "2027-01-02" },
+      { ...make(3, "Pending Review"), dateReceived: "unknown", dueDate: "2026-01-01" },
       { ...make(4, "Generation Failed"), dueDate: "2026-01-01" },
       { ...make(5, "Processing"), dueDate: "2026-01-01" },
       { ...make(6, "Approved for Generation"), dueDate: "2026-01-01", generationState: "current" as const },
-      { ...make(7, "Pending Review"), dueDate: "2027-01-01" },
+      { ...make(7, "Pending Review"), dateReceived: "12/14/26", dueDate: "2027-01-01" },
       { ...make(8, "Approved for Generation"), dueDate: "2026-01-01", generationState: "legacy" as const },
       { ...make(9, "Generated"), dueDate: "2026-11-15" },
     ];
     const before = structuredClone(input);
+    expect(projectQueue(input, "", "daily", "newest", today).rows.map((r) => r.project.id)).toEqual([
+      "p7",
+      "p1",
+      "p4",
+      "p5",
+      "p6",
+      "p3",
+    ]);
     const daily = projectQueue(input, "", "daily", "due", today);
     expect(daily.rows.map((r) => r.project.id).sort()).toEqual(["p1", "p3", "p4", "p5", "p6", "p7"]);
     expect(daily.counts).toMatchObject({ daily: 6, older: 2, all: 9, ready: 1, historical: 1 });

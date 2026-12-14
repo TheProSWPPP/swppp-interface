@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Archive, ArrowDownWideNarrow, ChevronRight, Search, X, Inbox, ListChecks } from "lucide-react";
 import {
+  DAILY_REVIEW_DAYS,
   DOCUMENT_GROUPS,
   DOCUMENT_PAGE_SIZE,
   documentStatusLabel,
@@ -32,9 +33,9 @@ interface ProjectListProps {
 }
 
 const filters = [
+  { key: "all", label: "All" },
   { key: "daily", label: "Daily work" },
   { key: "older", label: "Older review" },
-  { key: "all", label: "All" },
   ...DOCUMENT_GROUPS,
   { key: "historical", label: "Past approvals" },
 ] as const;
@@ -59,7 +60,7 @@ function OrderOptions({ project: p }: { project: Project }) {
 export default function ProjectList(props: ProjectListProps) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<QueueFilter>("all");
-  const [sort, setSort] = useState<QueueSort>("due");
+  const [sort, setSort] = useState<QueueSort>("newest");
   const [limit, setLimit] = useState(DOCUMENT_PAGE_SIZE);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -177,8 +178,8 @@ export default function ProjectList(props: ProjectListProps) {
                 onSortChange(e.target.value as QueueSort);
               }}
             >
+              <option value="newest">Newest first</option>
               <option value="due">Due first</option>
-              <option value="newest">Newest</option>
               <option value="name">A to Z</option>
             </select>
           </div>
@@ -238,7 +239,7 @@ export default function ProjectList(props: ProjectListProps) {
         )}
         {statusFilter === "daily" && (
           <p className="queue-hint">
-            Open work includes undated orders and failed runs. Pending reviews over 30 days past due appear in{" "}
+            Pending reviews from the last {DAILY_REVIEW_DAYS} days, plus undated requests and active work. See{" "}
             <button type="button" onClick={() => changeFilter("older")}>
               Older review ({counts.older})
             </button>
@@ -247,7 +248,8 @@ export default function ProjectList(props: ProjectListProps) {
         )}
         {statusFilter === "older" && (
           <p className="queue-hint">
-            Pending reviews and legacy approvals more than 30 days overdue.{" "}
+            Pending reviews received at least {DAILY_REVIEW_DAYS} days ago and legacy approvals over 30
+            days past due.{" "}
             <button type="button" onClick={() => changeFilter("historical")}>
               Past approvals only ({counts.historical})
             </button>
@@ -291,7 +293,7 @@ export default function ProjectList(props: ProjectListProps) {
               <span>Project</span>
               <span className="queue-location">Location</span>
               <span>Status</span>
-              <span className="queue-received">Received</span>
+              <span className="queue-received">Received{order === "newest" && " ↓"}</span>
               <span>Due</span>
               <span />
             </div>
@@ -304,6 +306,8 @@ export default function ProjectList(props: ProjectListProps) {
               const template = getTemplateName(p.stateTemplateId || p.stateTemplateName);
               const state = p.state || template;
               const location = [p.city, state].filter(Boolean).join(", ") || p.projectAddress;
+              const receivedLabel =
+                received?.toDateString() === now.toDateString() ? "Today" : formatDay(p.dateReceived);
               const today = due && due.toDateString() === now.toDateString();
               const date = !due
                 ? formatDueDate(p.dueDate)
@@ -327,6 +331,7 @@ export default function ProjectList(props: ProjectListProps) {
                       {company || "No customer recorded"}
                       <span className="queue-mobile-place">{location && " · " + location}</span>
                     </small>
+                    <small className="queue-received-inline">Received {receivedLabel}</small>
                     <OrderOptions project={p} />
                   </span>
                   <span className="queue-location" title={p.projectAddress || location}>
@@ -339,14 +344,14 @@ export default function ProjectList(props: ProjectListProps) {
                   </span>
                   <span className="queue-received" title={formatDay(p.dateReceived)}>
                     <span className="sr-only">Received </span>
-                    {received?.toDateString() === now.toDateString() ? "Today" : formatDay(p.dateReceived)}
+                    {receivedLabel}
                   </span>
                   <span
                     className="queue-due"
                     data-priority={highlight}
                     title={"Due " + formatDueDate(p.dueDate, true)}
                   >
-                    <span className="sr-only">Due </span>
+                    <span className="queue-due-label">Due </span>
                     {today ? "Today" : date}
                     {hasTime && <small>{time.format(due)}</small>}
                   </span>
