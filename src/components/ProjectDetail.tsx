@@ -1,3 +1,4 @@
+import CivilReview from "./CivilReview";
 import OrderReadiness from "./OrderReadiness";
 import { documentValue } from "../../lib/documentValues.js";
 import type { LeaveOrder } from "../orderNavigation";
@@ -912,6 +913,7 @@ export default function ProjectDetail({
                     </p>
                   )}
 
+                  <CivilReview key={project.id} projectId={project.id} />
                   {/* AI Plan Analysis */}
                   {(!isApproved || formData.planAnalysisSummary) && <div className="order-plan-analysis space-y-3">
                       {!isApproved && <>

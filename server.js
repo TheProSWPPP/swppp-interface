@@ -1,3 +1,4 @@
+import { registerCivilReview } from "./lib/civilReview.js";
 import {generationPayload} from './lib/documentValues.js';
 import {ensureContactLookups,registerImportContactLookup,lookupMessages} from './lib/importContactLookup.js';
 import {ensureImportReceipts,claimImportRow,completeImportRow,finalizeImportJob} from './lib/leadImportReceipts.js';
@@ -5471,6 +5472,19 @@ app.post("/api/sdr/drafts/:id/approve-and-send", async (req, res) => {
   }
 });
 
+const dropboxBridgeClient = createDropboxBridgeClient({
+  webhookUrl: process.env.DROPBOX_N8N_WEBHOOK_URL,
+  secret: process.env.DROPBOX_N8N_WEBHOOK_SECRET,
+});
+const civilReview = registerCivilReview(app, {
+  pool: process.env.DATABASE_URL ? pool : null,
+  bridge: {
+    configured: dropboxBridgeClient.configured,
+    listFolder: dropboxBridgeClient.listFolder,
+    downloadPdf: dropboxBridgeClient.downloadPdf,
+  },
+});
+
 app.get("/api/projects", async (req, res) => {
   const listOnly = req.query.view === "list";
   const formatProject = listOnly ? projectListSummary : projectGenerationView;
@@ -5592,6 +5606,7 @@ app.post("/api/projects", async (req, res) => {
       "INSERT INTO projects (id, name, status, data) VALUES ($1, $2, $3, $4)",
       [newProject.id, newProject.projectName, newProject.status, newProject]
     );
+    await civilReview?.enroll(newProject);
     res.status(201).json(newProject);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -5601,10 +5616,6 @@ app.post("/api/projects", async (req, res) => {
 // This route remains behind the existing Basic authentication wall.
 registerImportContactLookup(app, process.env.DATABASE_URL ? pool : null);
 registerGenerationResultRoute(app, { pool: process.env.DATABASE_URL ? pool : null, secret: N8N_CALLBACK_SECRET });
-const dropboxBridgeClient = createDropboxBridgeClient({
-  webhookUrl: process.env.DROPBOX_N8N_WEBHOOK_URL,
-  secret: process.env.DROPBOX_N8N_WEBHOOK_SECRET,
-});
 registerProjectDocumentRoutes(app, {
   pool: process.env.DATABASE_URL ? pool : null,
   bridgeClient: dropboxBridgeClient,
@@ -7371,6 +7382,7 @@ app.post("/api/projects/:id/analyze-plans", upload.single("file"), async (req, r
   const { id } = req.params;
   req.setTimeout(600000); // 10 min for large files + compression + Gemini
   res.setTimeout(600000);
+  let reviewCopy;
   const tempFiles = []; // Track multer temp files for cleanup
 
   try {
@@ -7453,6 +7465,8 @@ app.post("/api/projects/:id/analyze-plans", upload.single("file"), async (req, r
 
     // Read the plans sheet by sheet (any size). Fall back to the older whole-PDF path only if this fails.
     const planFile = req.file?.path || linkPath;
+    // Capture only enrolled orders. This path never initiates an analysis or an order save.
+    reviewCopy = civilReview?.capture(id, planFile, req.file ? null : req.body.civilDrawingsLink);
     try {
       analysisData = await scanPlanSet(planFile, { apiKey: GEMINI_API_KEY, basePrompt: GEMINI_PROMPT, tmpDir: os.tmpdir(), log: (m) => console.log(m) });
     } catch (scanErr) {
@@ -7618,6 +7632,7 @@ app.post("/api/projects/:id/analyze-plans", upload.single("file"), async (req, r
     }
     res.status(500).json({ error: err.message });
   } finally {
+    await reviewCopy;
     // Clean up multer temp files from disk
     for (const f of tempFiles) {
       try { fs.unlinkSync(f); } catch (_) {}

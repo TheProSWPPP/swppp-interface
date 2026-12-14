@@ -1,0 +1,698 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+  /><title>Pro SWPPP | Civil review</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: var(--foreground, #15334c);
+      font:
+        14px/1.48 system-ui,
+        sans-serif;
+      --line: var(--border, #d6e2eb);
+      --blue: #12547e;
+      --sub: var(--muted-foreground, #526c81);
+    }
+    main {
+      max-width: 1180px;
+      margin: auto;
+    }
+    header,
+    nav,
+    .line,
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    header {
+      border-bottom: 1px solid var(--line);
+      padding: 10px 0;
+      justify-content: space-between;
+    }
+    header b {
+      font-size: 17px;
+      font-style: italic;
+      color: #2678a4;
+    }
+    h1 {
+      font-size: clamp(20px, 3vw, 29px);
+      line-height: 1.16;
+      letter-spacing: -0.7px;
+      margin: 16px 0;
+      overflow-wrap: anywhere;
+    }
+    h2 {
+      font-size: 17px;
+      margin: 8px 0;
+    }
+    small,
+    footer,
+    summary,
+    p {
+      color: var(--sub);
+      font-size: 13px;
+    }
+    button,
+    select {
+      cursor: pointer;
+      background: transparent;
+      color: inherit;
+      border: 1px solid var(--line);
+      font: 600 13px system-ui;
+      border-radius: 7px;
+      padding: 8px 10px;
+      text-align: left;
+      max-width: 100%;
+    }
+    button:focus-visible,
+    canvas:focus-visible {
+      outline: 3px solid #e67424;
+    }
+    button:hover {
+      background: #80b0cb28;
+    }
+    button[aria-pressed="true"] {
+      color: white;
+      background: var(--blue);
+    }
+    nav {
+      border-bottom: 1px solid var(--line);
+      padding-bottom: 13px;
+      gap: 5px;
+    }
+    #view {
+      display: grid;
+      grid-template-columns: 31% minmax(0, 1fr);
+      gap: 20px;
+      margin-top: 12px;
+    }
+    aside button {
+      display: block;
+      width: 100%;
+      border: 0;
+      border-bottom: 1px solid var(--line);
+      border-radius: 0;
+      padding: 13px 10px;
+    }
+    aside button span {
+      font-size: 12px;
+      display: block;
+      font-weight: 450;
+      margin-top: 4px;
+    }
+    aside button[aria-pressed="true"] {
+      background: #e8f4fc;
+      border-left: 3px solid #126691;
+      color: #164065;
+    }
+    #view.wide {
+      grid-template-columns: minmax(0, 1.35fr) minmax(265px, 1fr);
+    }
+    article,
+    aside {
+      min-width: 0;
+    }
+    details {
+      margin: 8px 0;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .cite {
+      position: relative;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      max-height: 430px;
+      overflow: auto;
+      margin-top: 8px;
+    }
+    .inner {
+      position: relative;
+      max-width: 100%;
+    }
+    .inner img {
+      display: block;
+      width: 100%;
+    }
+    .inner i {
+      position: absolute;
+      background: #f8bc4033;
+      outline: 2px solid #d47915;
+    }
+    .line {
+      justify-content: space-between;
+    }
+    .quote {
+      overflow-wrap: anywhere;
+      white-space: pre-line;
+      max-height: 200px;
+      overflow: auto;
+    }
+    .refs {
+      display: grid;
+      gap: 5px;
+      margin: 12px 0;
+    }
+    .refs button {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .refs span {
+      font-weight: 400;
+      font-size: 12px;
+    }
+    .refs [data-flag="true"] {
+      border-left: 3px solid #dd7323;
+    }
+    #sheet {
+      position: relative;
+      margin: 10px 0;
+      background: white;
+    }
+    #sheet img {
+      display: block;
+      width: 100%;
+    }
+    #sheet button {
+      background: #136383;
+      color: white;
+      transform: translate(-50%, -50%);
+      border: 2px solid white;
+      padding: 0;
+      position: absolute;
+      text-align: center;
+      border-radius: 50%;
+      box-shadow: 0 1px 5px #0f263b55;
+      height: 26px;
+      width: 26px;
+    }
+    #sheet button[aria-pressed="true"] {
+      background: #b75717;
+      z-index: 3;
+    }
+    canvas {
+      width: 100%;
+      height: clamp(300px, 38vw, 510px);
+      background: #dce7ec;
+      display: block;
+      touch-action: none;
+      cursor: grab;
+      border-radius: 9px;
+      margin: 10px 0;
+    }
+    .actions button,
+    .actions select {
+      font-size: 12px;
+    }
+    .ramp {
+      width: 84px;
+      height: 7px;
+      border-radius: 5px;
+      background: linear-gradient(90deg, #156abc, #029d9e, #f6bb4e, #cc5324);
+    }
+    footer {
+      margin-top: 16px;
+      border-top: 1px solid var(--line);
+      padding: 11px 0;
+      font-size: 12px;
+    }
+    @media (min-width: 1200px) {
+      main {
+        margin: 16px auto;
+      }
+    }
+    @media (max-width: 720px) {
+      #view,
+      #view.wide {
+        display: block;
+      }
+      aside {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+      }
+      aside button {
+        font-size: 12px;
+        padding: 8px;
+      }
+      nav button {
+        flex: 1;
+        font-size: 12px;
+        padding: 7px 4px;
+        text-align: center;
+      }
+      #view.wide aside {
+        display: block;
+      }
+      small {
+        font-size: 11px;
+      }
+      h2 {
+        font-size: 16px;
+      }
+      .refs button {
+        font-size: 12px;
+      }
+      .refs span {
+        max-width: 45%;
+      }
+    }
+  </style>
+  <main>
+    <header><b>Pro SWPPP</b><small id="head"></small></header>
+    <h1></h1>
+    <nav></nav>
+    <div id="view">
+      <aside></aside>
+      <article>
+        <section id="fields"></section>
+        <section id="evidence"></section>
+      </article>
+    </div>
+    <footer>
+      Read-only review of the saved order and selected drawing labels. Check
+      revisions, quantities and timing. General notes and legends may describe
+      work outside the project. This report never edits an order or a drawing.
+    </footer>
+  </main>
+  <script type="application/json" id="data">
+    REVIEW_PAYLOAD
+  </script>
+  <script>
+    const data = JSON.parse(document.getElementById("data").textContent),
+      $ = (s) => document.querySelector(s),
+      side = $("aside"),
+      fields = $("#fields"),
+      evidence = $("#evidence");
+    const add = (el, tag, txt, c) => {
+      const a = document.createElement(tag);
+      if (txt != null) a.textContent = txt;
+      if (c) a.className = c;
+      el.append(a);
+      return a;
+    };
+    const button = (parent, text, go) => {
+      const b = add(parent, "button", text);
+      b.onclick = go;
+      return b;
+    };
+    function mark(group, i) {
+      [...group.querySelectorAll("button")].forEach((b, j) =>
+        b.setAttribute("aria-pressed", j === i),
+      );
+    }
+    $("#head").textContent =
+      "Civil review · " + data.pages + " pages · Read only";
+    $("h1").textContent = data.name;
+    $("footer").append(" " + data.warnings.join(" "));
+    function cite(r) {
+      evidence.replaceChildren();
+      if (!r) {
+        add(
+          evidence,
+          "p",
+          "No matching drawing location found. Review the original PDF.",
+        );
+        return;
+      }
+      let title = add(evidence, "div", null, "line");
+      add(title, "b", "PDF p. " + r.page + " · " + r.method);
+      let box = add(evidence, "div", null, "cite"),
+        inner = add(box, "div", null, "inner"),
+        image = add(inner, "img");
+      image.src = r.image;
+      image.alt = "Highlighted drawing detail";
+      let outline = add(inner, "i");
+      ["left", "top", "width", "height"].forEach(
+        (k, i) => (outline.style[k] = r.pos[i] * 100 + "%"),
+      );
+      let big = false;
+      const resize = button(title, "Enlarge", () => {
+        big = !big;
+        resize.textContent = big ? "Fit" : "Enlarge";
+        inner.style.maxWidth = big ? "none" : "100%";
+        inner.style.width = big ? "200%" : "100%";
+        box.scrollTo(
+          (box.scrollWidth - box.clientWidth) / 2,
+          (box.scrollHeight - box.clientHeight) / 2,
+        );
+      });
+      add(evidence, "p", r.label, "quote");
+    }
+    function field(i) {
+      mark(side, i);
+      fields.replaceChildren();
+      const f = data.checks[i];
+      add(fields, "h2", f.field);
+      if (f.value.length > 200) {
+        let d = add(fields, "details");
+        add(d, "summary", "Read saved order text");
+        add(d, "p", f.value, "quote");
+      } else add(fields, "b", f.value || "No saved value");
+      const refs = add(fields, "div", null, "refs");
+      let start = f.items.findIndex(
+        (r) => r.state === "Different value" || r.state === "Check candidate",
+      );
+      if (start < 0) start = f.items.findIndex((r) => r.ref);
+      for (const [j, item] of f.items.entries()) {
+        let b = button(refs, item.topic, () => {
+          mark(refs, j);
+          cite(item.ref);
+        });
+        b.dataset.flag = ["Different value", "Check candidate"].includes(
+          item.state,
+        );
+        add(b, "span", item.state + (item.ref ? " · p. " + item.ref.page : ""));
+      }
+      if (start >= 0) refs.children[start].click();
+      else cite(null);
+    }
+    function order() {
+      let active = 0;
+      data.checks.forEach((f, i) => {
+        let b = button(side, f.field, () => field(i));
+        const exact = f.items.some((v) => v.state === "Different value"),
+          flag = f.items.some((v) => v.state === "Check candidate");
+        if (exact) active = i;
+        add(
+          b,
+          "span",
+          !f.value
+            ? "Missing order value"
+            : exact
+              ? "Values differ"
+              : flag
+                ? "Check address"
+                : f.items.some((v) => v.ref)
+                  ? f.items.filter((v) => v.ref).length + " drawing references"
+                  : "Check manually",
+        );
+      });
+      field(active);
+    }
+    function water() {
+      if (!data.maps.length) {
+        add(
+          side,
+          "p",
+          "No readable water or access labels found. Check the original plans.",
+        );
+        return;
+      }
+      let select = add(side, "select");
+      select.ariaLabel = "Drawing page";
+      for (let m of data.maps)
+        select.add(
+          new Option(
+            "PDF p. " + m.page + " · " + m.refs.length + " labels",
+            select.length,
+          ),
+        );
+      const sheet = add(side, "div");
+      sheet.id = "sheet";
+      add(
+        side,
+        "p",
+        "Pins mark the printed labels. A legend can describe a symbol used elsewhere. Check actual positions on the sheet.",
+      );
+      function show() {
+        const m = data.maps[select.selectedIndex];
+        sheet.replaceChildren();
+        fields.replaceChildren();
+        const img = add(sheet, "img");
+        img.src = m.image;
+        img.alt = "Plan overview";
+        const list = add(fields, "div", null, "refs");
+        function choose(j) {
+          mark(sheet, j);
+          mark(list, j);
+          cite(m.refs[j]);
+        }
+        m.refs.forEach((r, j) => {
+          const n = j + 1,
+            pin = button(sheet, n, () => choose(j));
+          pin.title = r.topic;
+          pin.style.left = r.pin[0] * 100 + "%";
+          pin.style.top = r.pin[1] * 100 + "%";
+          button(list, n + " · " + r.topic, () => choose(j));
+        });
+        choose(0);
+      }
+      select.onchange = show;
+      show();
+    }
+    let observer;
+    function terrain() {
+      const m = data.surface;
+      if (!m) {
+        add(
+          side,
+          "p",
+          "No usable cluster of linked elevations and drawing scale was found. Check the grading sheet manually.",
+        );
+        return;
+      }
+      const bar = add(side, "div", null, "actions"),
+        scale = add(bar, "select");
+      scale.ariaLabel = "Vertical scale";
+      for (const v of [1, 3, 6, 10]) scale.add(new Option("Height ×" + v, v));
+      scale.value = 6;
+      let cv = add(side, "canvas");
+      cv.tabIndex = 0;
+      cv.ariaLabel =
+        "Drag or use arrows to rotate. Select a colored point for its source.";
+      let row = add(side, "div", null, "actions");
+      const xs = m.points.map((p) => p[2]),
+        lo = Math.min(...xs),
+        hi = Math.max(...xs),
+        [l, t, r, b] = m.bounds,
+        w = r - l,
+        h = b - t,
+        centerX = (r + l) / 2,
+        centerY = (b + t) / 2;
+      add(row, "small", lo.toFixed(2) + " ft");
+      add(row, "div", null, "ramp");
+      add(row, "small", hi.toFixed(2) + " ft");
+      add(
+        side,
+        "p",
+        "Drag to rotate. Click the surface to inspect the nearest linked grade. Arrows show local downhill direction. Gaps have no coverage. This view does not simulate runoff.",
+      );
+      add(fields, "h2", "Grading · PDF p. " + m.page);
+      add(
+        fields,
+        "p",
+        m.refs.length +
+          " linked " +
+          (m.contours ? "contour labels" : "spot grades") +
+          ". The surface interpolates between them. Confirm scale, curbs and grade breaks on the plan.",
+      );
+      let info = add(fields, "b"),
+        controls = add(fields, "div", null, "actions");
+      let angle = -0.23,
+        tilt = 0.72,
+        zoom = 1,
+        selected = xs.indexOf(hi),
+        spots = [],
+        drag,
+        arrows = true;
+      const g = cv.getContext("2d"),
+        img = new Image();
+      img.onload = draw;
+      img.src = m.image;
+      function source(i) {
+        selected = i;
+        info.textContent = xs[i].toFixed(2) + " ft";
+        cite(m.refs[m.points[i][3]]);
+        draw();
+      }
+      button(controls, "Low point", () => source(xs.indexOf(lo)));
+      button(controls, "High point", () => source(xs.indexOf(hi)));
+      function draw() {
+        const W = cv.clientWidth,
+          H = cv.clientHeight;
+        if (!W || !H) return;
+        cv.width = W * 2;
+        cv.height = H * 2;
+        g.scale(2, 2);
+        const c = Math.cos(angle),
+          s = Math.sin(angle),
+          v = Math.sin(tilt),
+          z = Math.cos(tilt),
+          k =
+            0.93 *
+            zoom *
+            Math.min(
+              W / (w * Math.abs(c) + h * Math.abs(s)),
+              H /
+                (v * (h * Math.abs(c) + w * Math.abs(s)) +
+                  (hi - lo) * scale.value * m.scale * z),
+            );
+        const point = ([x, y, a]) => [
+          W / 2 + ((x - centerX) * c - (y - centerY) * s) * k,
+          H / 2 +
+            (((y - centerY) * c + (x - centerX) * s) * v -
+              (a - (lo + hi) / 2) * m.scale * scale.value * z) *
+              k,
+        ];
+        const origin = point([l, t, lo]);
+        if (img.naturalWidth) {
+          g.save();
+          g.globalAlpha = 0.68;
+          g.transform(c * k, s * k * v, -s * k, c * k * v, ...origin);
+          g.drawImage(img, 0, 0, w, h);
+          g.restore();
+        }
+        spots = m.points.map(point);
+        const depth = (i) =>
+          (m.points[i][1] - centerY) * c + (m.points[i][0] - centerX) * s;
+        const sorted = m.tri
+          .map((tr) => [tr, tr.reduce((a, i) => a + depth(i), 0)])
+          .sort((a, b) => a[1] - b[1]);
+        const dirs = [];
+        for (let [tr] of sorted) {
+          const heat = (tr.reduce((a, i) => a + xs[i], 0) / 3 - lo) / (hi - lo);
+          g.fillStyle = g.strokeStyle =
+            "hsl(" + (211 - 190 * heat) + " 70% 48%)";
+          g.lineWidth = 0.6;
+          g.beginPath();
+          for (let i of tr) g.lineTo(...spots[i]);
+          g.closePath();
+          g.fill();
+          g.stroke();
+          if (!arrows) continue;
+          const [a, d, e] = tr.map((i) => m.points[i]),
+            u = d[0] - a[0],
+            q = d[1] - a[1],
+            j = e[0] - a[0],
+            f = e[1] - a[1],
+            det = u * f - q * j;
+          const gx = ((d[2] - a[2]) * f - (e[2] - a[2]) * q) / det,
+            gy = ((e[2] - a[2]) * u - (d[2] - a[2]) * j) / det,
+            n = Math.hypot(gx, gy);
+          const avg = [0, 1, 2].map((o) => (a[o] + d[o] + e[o]) / 3),
+            start = point(avg);
+          if (
+            n < 0.00001 ||
+            dirs.some(([x, y]) => Math.hypot(x - start[0], y - start[1]) < 35)
+          )
+            continue;
+          const end = point([avg[0] - gx / n, avg[1] - gy / n, avg[2] - n]);
+          dirs.push([
+            ...start,
+            Math.atan2(end[1] - start[1], end[0] - start[0]),
+          ]);
+        }
+        g.strokeStyle = "#052e4c";
+        g.lineWidth = 1.6;
+        for (const [x, y, a] of dirs) {
+          g.save();
+          g.translate(x, y);
+          g.rotate(a);
+          g.beginPath();
+          g.moveTo(-7, 0);
+          g.lineTo(7, 0);
+          g.lineTo(2, -4);
+          g.moveTo(7, 0);
+          g.lineTo(2, 4);
+          g.stroke();
+          g.restore();
+        }
+        g.fillStyle = "white";
+        g.beginPath();
+        g.arc(...spots[selected], 5, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      }
+      scale.onchange = draw;
+      button(bar, "−", () => {
+        zoom = Math.max(0.6, zoom / 1.25);
+        draw();
+      });
+      button(bar, "+", () => {
+        zoom = Math.min(4, zoom * 1.25);
+        draw();
+      });
+      button(bar, "Reset", () => {
+        zoom = 1;
+        angle = -0.23;
+        tilt = 0.72;
+        draw();
+      });
+      button(bar, "Arrows", (e) => {
+        arrows = !arrows;
+        e.currentTarget.setAttribute("aria-pressed", arrows);
+        draw();
+      }).setAttribute("aria-pressed", true);
+      cv.onpointerdown = (e) => {
+        drag = [e.offsetX, e.offsetY, angle, tilt];
+        cv.setPointerCapture(e.pointerId);
+      };
+      cv.onpointermove = (e) => {
+        if (!drag) return;
+        angle = drag[2] + (e.offsetX - drag[0]) * 0.009;
+        tilt = Math.min(
+          1.57,
+          Math.max(0.18, drag[3] + (e.offsetY - drag[1]) * 0.007),
+        );
+        draw();
+      };
+      cv.onpointerup = (e) => {
+        if (drag && Math.hypot(e.offsetX - drag[0], e.offsetY - drag[1]) < 5) {
+          const dist = spots.map(([x, y]) =>
+            Math.hypot(x - e.offsetX, y - e.offsetY),
+          );
+          if (Math.min(...dist) < 48) source(dist.indexOf(Math.min(...dist)));
+        }
+        drag = null;
+      };
+      cv.onpointercancel = () => (drag = null);
+      cv.onkeydown = (e) => {
+        if (e.key.startsWith("Arrow")) {
+          e.preventDefault();
+          angle +=
+            e.key === "ArrowRight" ? 0.12 : e.key === "ArrowLeft" ? -0.12 : 0;
+          tilt = Math.min(
+            1.57,
+            Math.max(
+              0.18,
+              tilt +
+                (e.key === "ArrowDown" ? 0.1 : e.key === "ArrowUp" ? -0.1 : 0),
+            ),
+          );
+          draw();
+        }
+      };
+      observer = new ResizeObserver(draw);
+      observer.observe(cv);
+      source(selected);
+    }
+    const nav = $("nav");
+    ["Order audit", "Stormwater", "3D terrain"].forEach((txt, i) =>
+      button(nav, txt, () => {
+        observer?.disconnect();
+        mark(nav, i);
+        side.replaceChildren();
+        fields.replaceChildren();
+        evidence.replaceChildren();
+        $("#view").classList.toggle("wide", i > 0);
+        [order, water, terrain][i]();
+      }),
+    );
+    nav.firstChild.click();
+  </script>
+</html>
