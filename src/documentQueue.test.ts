@@ -95,3 +95,23 @@ describe("list paging", () => {
     expect(visibleSlice([], 25)).toEqual({ items: [], remaining: 0 });
   });
 });
+
+import { historicalApproval } from "./documentQueue";
+import { fromDateInputFormat, toDateInputFormat } from "./utils";
+
+it("keeps calendar dates without shifting them over the day or year boundary",()=>{
+  for (const day of ["2026-12-18","2027-01-01","2028-02-29","2027-03-14"]) {
+    expect(toDateInputFormat(fromDateInputFormat(day,true),true)).toBe(day);
+    expect(toDateInputFormat(day+"T00:00:00Z",true)).toBe(day);
+  }
+});
+
+it("flags only past legacy approvals without changing the order",()=>{
+  const past={status:"Approved for Generation" as const, generationState:"legacy" as const, dueDate:"2026-10-15"};
+  const now=new Date(2026,11,14);
+  expect(historicalApproval(past,now)).toBe(true);
+  expect(historicalApproval({...past,dueDate:"2026-12-05"},now)).toBe(false);
+  expect(historicalApproval({...past,generationState:"current"},now)).toBe(false);
+  expect(historicalApproval({...past,status:"Generated"},now)).toBe(false);
+  expect(past.status).toBe("Approved for Generation");
+});

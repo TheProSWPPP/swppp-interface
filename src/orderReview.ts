@@ -20,6 +20,7 @@ const outcomeLabels: Record<string, string> = {
 };
 
 const usableValue = (value: unknown) => typeof value === 'string' && !!value.trim()
+  && !/^\[VERIFY\b/i.test(value.trim())
   && !/^(?:n\/a|t\.?b\.?d\.?|tbc|unknown|pending|placeholder|test|todo|to be determined|[-?]+)$/i.test(value.trim())
   && !/^(?:(?:check|confirm|verify|follow up) (?:with|later)\b|(?:awaiting|waiting for) (?:confirmation|review|consultant|city)\b)/i.test(value.trim());
 
@@ -126,7 +127,7 @@ export const VERIFICATION_SOURCE_LABELS: Record<(typeof verificationSources)[num
 export function changedVerificationSources(before: Project, after: Project): string[] {
   const labels: string[] = [];
   for (const key of verificationSources) {
-    if (before[key] !== after[key]) {
+    if ((before[key] ?? null) !== (after[key] ?? null)) {
       const label = VERIFICATION_SOURCE_LABELS[key];
       if (!labels.includes(label)) labels.push(label);
     }
@@ -135,7 +136,7 @@ export function changedVerificationSources(before: Project, after: Project): str
 }
 
 export function planSourcesChanged(before: Project, after: Project): boolean {
-  return verificationSources.some(key => before[key] !== after[key]);
+  return verificationSources.some(key => (before[key] ?? null) !== (after[key] ?? null));
 }
 
 export function invalidateChangedPlanVerification(before: Project, after: Project): Project {
@@ -176,7 +177,7 @@ export function approveDisabledReason(state: {
   if (state.isGenerating) return 'Submitting approval...';
   if (state.isRetriggering) return 'Waiting for environmental lookup refresh to finish.';
   if (state.isSaving) return 'Saving your latest edits...';
-  if (state.newVersion && state.isAnalyzing) return 'Waiting for civil plan analysis to finish.';
+  if (state.isAnalyzing) return 'Waiting for civil plan analysis to finish.';
   if (!state.plansUploaded && !state.isIndustrial) {
     if (state.verificationResetFields?.length) {
       return `Plan verification cleared after updating ${state.verificationResetFields.join(', ')}. Re-check the box above to approve.`;

@@ -4,6 +4,7 @@ import {
   DOCUMENT_PAGE_SIZE,
   countDocumentGroups,
   documentGroup,
+  historicalApproval,
   documentStatusLabel,
   dueState,
   formatDay,
@@ -41,8 +42,8 @@ interface ProjectListProps {
   onBulkDeleteProjects: (projectIds: string[]) => void;
   searchQuery?: string;
   onSearchQueryChange?: (value: string) => void;
-  statusFilter?: "all" | DocumentGroup;
-  onStatusFilterChange?: (value: "all" | DocumentGroup) => void;
+  statusFilter?: "all" | "historical" | DocumentGroup;
+  onStatusFilterChange?: (value: "all" | "historical" | DocumentGroup) => void;
   shown?: number;
   onShownChange?: (updater: number | ((prev: number) => number)) => void;
 }
@@ -75,14 +76,14 @@ export default function ProjectList({
 }: ProjectListProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [localSearchQuery, setLocalSearchQuery] = useState("");
-  const [localStatusFilter, setLocalStatusFilter] = useState<"all" | DocumentGroup>("all");
+  const [localStatusFilter, setLocalStatusFilter] = useState<"all" | "historical" | DocumentGroup>("all");
   const [localShown, setLocalShown] = useState(DOCUMENT_PAGE_SIZE);
   const searchQuery = controlledSearch !== undefined ? controlledSearch : localSearchQuery;
   const setSearchQuery = onSearchQueryChange ?? setLocalSearchQuery;
   const statusFilter = controlledStatus !== undefined ? controlledStatus : localStatusFilter;
   const shown = controlledShown !== undefined ? controlledShown : localShown;
   const setShown = onShownChange ?? setLocalShown;
-  const setStatusFilter = (value: "all" | DocumentGroup) => {
+  const setStatusFilter = (value: "all" | "historical" | DocumentGroup) => {
     if (onStatusFilterChange) {
       onStatusFilterChange(value);
     } else {
@@ -116,7 +117,9 @@ export default function ProjectList({
       (p.email || "").toLowerCase().includes(q) ||
       (p.companyName || "").toLowerCase().includes(q) ||
       (p.projectAddress || "").toLowerCase().includes(q);
-    const matchesStatus = statusFilter === "all" || documentGroup(p.status) === statusFilter;
+    const historical = historicalApproval(p);
+    const matchesStatus = statusFilter === "all" || (statusFilter === "historical"
+      ? historical : (historical ? "review" : documentGroup(p.status)) === statusFilter);
     return matchesSearch && matchesStatus;
   });
   // Render one page at a time: rendering all ~600 cards made the page 136,000px tall.
@@ -221,11 +224,12 @@ export default function ProjectList({
         </div>
         <select
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as "all" | DocumentGroup)}
+          onChange={(e) => setStatusFilter(e.target.value as "all" | "historical" | DocumentGroup)}
           aria-label="Filter projects by status"
           className="text-sm bg-white border border-slate-200 rounded-xl px-3 py-2.5 shadow-sm focus:outline-none focus:ring-2 focus:ring-brand-500 text-slate-700 font-medium"
         >
           <option value="all">All statuses ({projects.length})</option>
+          <option value="historical">Past approvals · 30+ days overdue ({projects.filter(p => historicalApproval(p)).length})</option>
           {DOCUMENT_GROUPS.map(({ key, label }) => (
             <option key={key} value={key}>
               {label} ({groupCounts[key]})
@@ -333,10 +337,10 @@ export default function ProjectList({
                         <span
                           className={cn(
                             "inline-flex items-center rounded-full px-3 py-1 text-[11px] font-bold uppercase tracking-wider border",
-                            groupColors[documentGroup(project.status)]
+                            groupColors[historicalApproval(project) ? "review" : documentGroup(project.status)]
                           )}
                         >
-                          {documentStatusLabel(project.status)}
+                          {historicalApproval(project) ? "Check past approval" : documentStatusLabel(project.status)}
                         </span>
                         {new Date().getTime() -
                           new Date(project.dateReceived).getTime() <

@@ -1,3 +1,4 @@
+import {generationPayload} from './lib/documentValues.js';
 import {ensureContactLookups,registerImportContactLookup,lookupMessages} from './lib/importContactLookup.js';
 import {ensureImportReceipts,claimImportRow,completeImportRow,finalizeImportJob} from './lib/leadImportReceipts.js';
 import {fetchPublishedWordpressPosts} from './lib/wpPublishedInventory.js';
@@ -5474,22 +5475,10 @@ app.get("/api/projects", async (req, res) => {
   const listOnly = req.query.view === "list";
   const formatProject = listOnly ? projectListSummary : projectGenerationView;
   if (!process.env.DATABASE_URL) {
-    if (!listOnly) {
-      memoryProjects = memoryProjects.map((p) =>
-        p.status === "New" ? { ...p, status: "Pending Review" } : p
-      );
-    }
     return res.json(memoryProjects.map(formatProject));
   }
 
   try {
-    // Keep ?view=list strictly read-only (no write side effect on queue loads).
-    if (!listOnly) {
-      await pool.query(
-        "UPDATE projects SET status = 'Pending Review', data = jsonb_set(data, '{status}', '\"Pending Review\"') WHERE status = 'New' AND archived = FALSE"
-      );
-    }
-
     const result = await pool.query(
       "SELECT data FROM projects WHERE archived = FALSE ORDER BY id DESC"
     );
@@ -5528,6 +5517,8 @@ app.post("/api/projects", async (req, res) => {
   // Convert date to MM/DD/YY format
   const convertToMMDDYY = (dateStr) => {
     if (!dateStr) return "";
+    const isoDay = String(dateStr).match(/^(\d{4})-(\d{2})-(\d{2})(?=$|[T ])/);
+    if (isoDay) return isoDay[2] + "/" + isoDay[3] + "/" + isoDay[1].slice(-2);
     // If already MM/DD/YY, return as is
     if (/^\d{1,2}\/\d{1,2}\/\d{2}$/.test(dateStr)) return dateStr;
 
@@ -5644,7 +5635,7 @@ app.put("/api/projects/:id", async (req, res) => {
       fetch(N8N_WEBHOOK_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(webhookPayload),
+        body: JSON.stringify(generationPayload(webhookPayload)),
         signal: AbortSignal.timeout(20000),
       })
         .then(async (response) => {

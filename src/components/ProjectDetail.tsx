@@ -1,3 +1,6 @@
+import type { LeaveOrder } from "../orderNavigation";
+import { DropboxRows, FolderMessage, JobShortcut, type FolderState } from "./OrderDropboxFiles";
+import { historicalApproval } from "../documentQueue";
 import "./order-detail-navigation.css";
 import "./order-detail-sections.css";
 import OrderFieldControl, { OrderMapLink } from "./OrderFieldControl";
@@ -11,7 +14,7 @@ import { useState, useEffect, useRef } from "react";
 import type { Project } from "../data";
 import { isOrderOptionSelected } from "../orderOptions";
 import { finishBeforeStart, formatDueDate } from "../documentQueue";
-import { OrderLookupWarnings, OrderReviewStatus } from './OrderReviewStatus';
+import { OrderLookupWarnings } from './OrderReviewStatus';
 import {
   getOrderEnvironmentReview,
   recordedAreaText,
@@ -24,7 +27,7 @@ import {
   orderActionConfirmation,
   planSourcesChanged,
 } from '../orderReview';
-import { environmentLookupReview, boundedReviewNote } from '../environmentLookupReview';
+
 import { prepareRetriggerSave, requestProjectRetrigger, type LookupProvenance } from '../projectRetrigger';
 import {
   ArrowLeft,
@@ -62,7 +65,7 @@ import {
 } from "../utils";
 import {
   getAvailableDocumentLink,
-  getDocumentsForTemplate,
+
   getTemplateColor,
   getTemplateName,
   getTemplateDocLink,
@@ -71,6 +74,7 @@ import {
 
 interface ProjectDetailProps {
   project: Project;
+  leaveOrder?: LeaveOrder;
   onBack: () => void;
   onUpdate: ProjectSaver;
   onDelete: () => void;
@@ -90,7 +94,7 @@ function stripMarkdown(text: string): string {
 
 export default function ProjectDetail({
   project,
-  onBack,
+  onBack, leaveOrder,
   onUpdate: persistProject,
   onDelete,
   onSyncExternalProject,
@@ -98,11 +102,14 @@ export default function ProjectDetail({
   const newVersion = false;
   const [verificationResetFields, setVerificationResetFields] = useState<string[]>([]);
   const [dropboxFiles, setDropboxFiles] = useState<ProjectDropboxFile[]>([]);
-  const [dropboxConfigured, setDropboxConfigured] = useState(false);
-  const [dropboxLoading, setDropboxLoading] = useState(false);
+  const [folderState, setFolderState] = useState<FolderState>("none");
+  const [folderRetry, retryFolder] = useState(0);
+  const [suggestion, setSuggestion] = useState<{county?:string; city?:string} | null>(null);
+  const [geoMessage, setGeoMessage] = useState("");
+  const modalGuard = useRef<null | (() => boolean)>(null);
   const [previewFileName, setPreviewFileName] = useState<string | null>(null);
   const geoReqId = useRef(0);
-  const PlanResult = newVersion ? "details" : "div";
+
   const [isGenerating, setIsGenerating] = useState(false);
   const [isRetriggering, setIsRetriggering] = useState(false);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -133,6 +140,7 @@ export default function ProjectDetail({
   currentForm.current = formData;
 
   const onUpdate = async (submitted: Project, provenance?: LookupProvenance) => {
+    if (conflictProject) return false;
     if (saving.current) {
       setSaveError("A save is still in progress. Wait for it to finish, then try this action again.");
       return false;
@@ -140,7 +148,12 @@ export default function ProjectDetail({
     const {patch, expected} = changedProjectFields(baseline.current, submitted, provenance);
     if (Object.keys(patch).length === 1) return true;
     const savedFields = newVersion ? ['id', ...['latitude', 'longitude', 'county', 'soilData', 'waterway', 'endangeredSpecies', 'ms4Operator'].filter(field => Object.hasOwn(patch, field))] : [];
-    if (newVersion) guardPlanVerification(baseline.current, submitted, patch, expected);
+    guardPlanVerification(baseline.current, submitted, patch, expected);
+    // A draft edit must never slip through after another tab locks the order.
+    if (!Object.hasOwn(patch, "status") && baseline.current.status !== undefined) {
+      patch.status = baseline.current.status;
+      expected.status = baseline.current.status;
+    }
     const beforeSubmit = currentForm.current;
     saving.current = true;
     let releaseSave: () => void = () => {};
@@ -163,7 +176,10 @@ export default function ProjectDetail({
       return true;
     } catch (error) {
       const failure = error as Error & {conflicts?: string[]; project?: Project};
-      setSaveError(failure.conflicts?.length ? `Changed by someone else: ${failure.conflicts.join(", ")}. Your edits are kept.` : failure.message.startsWith("State check failed:") ? failure.message : "Save failed. Your edits are kept.");
+      const detail = failure.message || "";
+      setSaveError(/^(State check failed:|Plan verification changed)/.test(detail) ? detail :
+        failure.conflicts?.length ? `Changed by someone else: ${failure.conflicts.join(", ")}. Your edits are kept.` :
+        "Save failed. Your edits are kept.");
       setConflictProject(failure.project || null);
       setConflictFields(Array.isArray(failure.conflicts) ? failure.conflicts : []);
       return false;
@@ -175,31 +191,35 @@ export default function ProjectDetail({
     }
   };
 
+  const pendingLeave = useRef<Promise<boolean> | null>(null);
   const flushPendingSave = async (): Promise<boolean> => {
-    if (saveCompletion.current) {
-      await saveCompletion.current;
+    if (modalGuard.current && !modalGuard.current()) return false;
+    if (isAnalyzing || isGenerating || isRetriggering) {
+      alert("Wait for the current order action to finish before leaving.");
+      return false;
     }
-    if (isApproved) return true;
-    const { patch } = changedProjectFields(baseline.current, currentForm.current);
-    if (Object.keys(patch).length <= 1) return true;
-    return await currentSave.current(currentForm.current);
+    if (saveCompletion.current) await saveCompletion.current;
+    const dirty = () => Object.keys(changedProjectFields(baseline.current, currentForm.current).patch).length > 1;
+    if (!dirty()) return true;
+    if (conflictProject || isApproved) return false;
+    const saved = await currentSave.current(currentForm.current);
+    return saved && !dirty();
   };
-
-  const handleBack = async () => {
-    if (isLeaving) return;
-    const hasPending = !isApproved && (saving.current || Object.keys(changedProjectFields(baseline.current, currentForm.current).patch).length > 1);
-    if (!hasPending) {
-      onBack();
-      return;
-    }
-    setIsLeaving(true);
-    try {
-      const ok = await flushPendingSave();
-      if (ok && mounted.current) onBack();
-    } finally {
-      if (mounted.current) setIsLeaving(false);
-    }
-  };
+  useEffect(() => {
+    if (!leaveOrder) return;
+    leaveOrder.current = () => {
+      if (!pendingLeave.current) {
+        setIsLeaving(true);
+        pendingLeave.current = flushPendingSave().finally(() => {
+          pendingLeave.current = null;
+          if (mounted.current) setIsLeaving(false);
+        });
+      }
+      return pendingLeave.current;
+    };
+    return () => { leaveOrder.current = null; };
+  });
+  const handleBack = () => onBack();
 
   const saveOnBlur = () => {
     // An in-flight save reconciles newer edits and schedules their autosave.
@@ -228,55 +248,53 @@ export default function ProjectDetail({
     project.status === "Processing" ||
     project.status === "";
 
-  const files = newVersion ? orderFiles(project) : undefined;
-  const documentTargets = files?.targets ?? [
-    ...getDocumentsForTemplate(project.stateTemplateId || project.stateTemplateName),
-    "Job Order PDF",
-  ];
-  const documentKeys: Record<string, string> = files?.keys ?? {SWPPP:"swppp", "Job Cover Letter":"cover_letter", "Construction Site Notice":"site_notice", NOI:"noi", "NOI (IDEM)":"noi", NOT:"not", "Job Order PDF":"job_order"};
+  const files = orderFiles(project);
+  const { targets: documentTargets, keys: documentKeys, count: recordedFileCount, jobLink: jobOrderFileLink } = files;
   const currentResults = project.generationState === "current" ? project.generation?.outputs : undefined;
-  const recordedFileCount = files?.count ?? documentTargets.filter(doc => currentResults?.[documentKeys[doc]]?.outcome === "produced" || (doc === "Job Order PDF" && !currentResults?.job_order && getAvailableDocumentLink(project.jobOrderLink))).length;
-  const jobOrderFileLink = files ? files.jobLink : getAvailableDocumentLink(project.jobOrderLink);
+  const folderKeys = new Set(dropboxFiles.map(file => file.documentKey));
+  const history = documentTargets.filter(name => folderKeys.has(documentKeys[name]) &&
+    (currentResults?.[documentKeys[name]] || (name === "Job Order PDF" && jobOrderFileLink)));
+  const jobs = dropboxFiles.filter(file => file.documentKey === "job_order");
+  const openJob = () => jobs.length === 1 ? setPreviewFileName(jobs[0].name) : focusOrderSection("order-documents");
   const documentFolderLink = getAvailableDocumentLink(project.folderLink);
 
   useEffect(() => {
+    setDropboxFiles([]);
     if (!documentFolderLink) {
-      setDropboxFiles([]);
-      setDropboxConfigured(false);
+      setFolderState("none");
       return;
     }
     const controller = new AbortController();
-    setDropboxLoading(true);
-    listProjectDocuments(project.id, controller.signal)
-      .then((res) => {
-        setDropboxConfigured(Boolean(res.configured));
-        setDropboxFiles(Array.isArray(res.files) ? res.files : []);
-        setDropboxLoading(false);
-      })
-      .catch((err) => {
-        if (err?.name === "AbortError") return;
-        setDropboxFiles([]);
-        setDropboxLoading(false);
-      });
+    setFolderState("loading");
+    listProjectDocuments(project.id, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      setFolderState(!result.configured ? "disabled" : !result.folderPath ? "unsupported" : "ready");
+      setDropboxFiles(result.files || []);
+    }).catch(() => {
+      if (!controller.signal.aborted) setFolderState("error");
+    });
     return () => controller.abort();
-  }, [project.id, documentFolderLink]);
-  const review = newVersion ? getOrderEnvironmentReview(formData) : undefined;
+  }, [project.id, documentFolderLink, folderRetry]);
+  const review = getOrderEnvironmentReview(formData);
   const environmentalSaveHint = (field: keyof Project) =>
     newVersion && savedToast && savedEnvironmental.id === project.id && Object.hasOwn(savedEnvironmental, field) && savedEnvironmental[field] === formData[field]
       ? <p className="order-env-saved" role="status">Saved to order</p> : null;
   const environmentalFieldNote = (field: keyof Project) => {
     const check = review?.checks.find(item => item.field === field);
-    return check && !check.resolved ? <p className="order-env-concern">{check.detail}</p> : null;
+    if (!check || check.resolved) return null;
+    const status = formData.environmentLookupStatus?.[check.key];
+    const warning = status !== undefined && !check.successful;
+    return <p role="note" aria-label={warning ? "Lookup review · " + check.name : undefined}
+      className="text-xs leading-relaxed text-amber-800">{check.detail}</p>;
   };
-  const lookupWarnings = environmentLookupReview(project.environmentLookupStatus, project.environmentLookupNotes);
-  const generationNote = newVersion ? documentReviewNote(project.generationNote) : boundedReviewNote(project.generationNote);
+  const generationNote = documentReviewNote(project.generationNote);
 
   useEffect(() => {
     const previous = baseline.current;
     setFormData(current => {
       if (project.id !== previous.id) return project;
       const next = reconcileProjectSave(current, previous, project);
-      if (newVersion && current.plansUploaded !== previous.plansUploaded) {
+      if (current.plansUploaded !== previous.plansUploaded) {
         return invalidateChangedPlanVerification(current, next);
       }
       return next;
@@ -284,7 +302,7 @@ export default function ProjectDetail({
     baseline.current = project.id === previous.id
       ? preserveDirtyBaseline(currentForm.current, previous, project)
       : project;
-  }, [project, newVersion]);
+  }, [project]);
 
   useEffect(() => {
     if (isApproved || isSaving || saveError) return;
@@ -306,68 +324,35 @@ export default function ProjectDetail({
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [isApproved]);
 
-  // Automatic County and City Extraction (guarded against stale responses & user edits)
+  // Opening an order never performs a location write. Both lookup and acceptance are explicit.
   useEffect(() => {
-    if (
-      !formData.latitude ||
-      !formData.longitude ||
-      (formData.county && formData.city) ||
-      isApproved
-    )
-      return;
-
+    geoReqId.current++;
+    setSuggestion(null);
+    setGeoMessage("");
+  }, [formData.latitude, formData.longitude, formData.city, formData.county, formData.projectAddress]);
+  const suggestLocation = async () => {
+    const id = ++geoReqId.current;
     const lat = parseCoordinate(formData.latitude);
     const lon = parseCoordinate(formData.longitude);
-
-    if (lat === "0" || lon === "0") return;
-
-    const reqId = ++geoReqId.current;
-    const requestedLat = formData.latitude;
-    const requestedLon = formData.longitude;
-    const controller = new AbortController();
-
-    const timer = setTimeout(() => {
-      fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=10`,
-        { signal: controller.signal },
-      )
-        .then((res) => res.json())
-        .then((data) => {
-          if (!mounted.current || geoReqId.current !== reqId) return;
-          const live = currentForm.current;
-          if (live.latitude !== requestedLat || live.longitude !== requestedLon) return;
-          if (!data?.address) return;
-          const nextCounty = !live.county && data.address.county
-            ? data.address.county.replace(" County", "")
-            : undefined;
-          const nextCity = !live.city
-            ? (data.address.city ||
-                data.address.town ||
-                data.address.village ||
-                data.address.municipality ||
-                data.address.hamlet)
-            : undefined;
-          if (!nextCounty && !nextCity) return;
-          // Apply passive geocoding enrichment without clearing manual plan verification
-          setFormData((prev) => {
-            if (prev.latitude !== requestedLat || prev.longitude !== requestedLon) return prev;
-            return {
-              ...prev,
-              ...(nextCounty && !prev.county ? { county: nextCounty } : {}),
-              ...(nextCity && !prev.city ? { city: nextCity } : {}),
-            };
-          });
-        })
-        .catch(() => {
-          // Optional background reverse-geocoding; ignore network/CORS failures quietly
-        });
-    }, 1000); // Debounce to avoid hitting rate limits
-
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [formData.latitude, formData.longitude, isApproved]);
+    if (!Number.isFinite(+lat) || !Number.isFinite(+lon) || Math.abs(+lat) > 90 || Math.abs(+lon) > 180 || (!+lat && !+lon)) {
+      setGeoMessage("Check the coordinates first.");
+      return;
+    }
+    setGeoMessage("Looking up location…");
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=10`, {signal: AbortSignal.timeout(10000)});
+      if (!res.ok) throw Error();
+      const {address} = await res.json();
+      if (!mounted.current || id !== geoReqId.current) return;
+      const county = !currentForm.current.county ? address?.county?.replace(/ County$/, "") : undefined;
+      const city = !currentForm.current.city ? address?.city || address?.town || address?.village || address?.municipality || address?.hamlet : undefined;
+      if (!county && !city) throw Error();
+      setSuggestion({county,city});
+      setGeoMessage("");
+    } catch {
+      if (mounted.current && id === geoReqId.current) setGeoMessage("No suggestion available. Enter the location manually.");
+    }
+  };
 
   const handleChange = (field: keyof Project, value: any) => {
     if (!conflictProject) setSaveError("");
@@ -378,7 +363,7 @@ export default function ProjectDetail({
       if (prev.aiFilledFields?.includes(field as string)) {
         updated.aiFilledFields = prev.aiFilledFields.filter((f) => f !== field);
       }
-      if (!newVersion) return updated;
+
       const next = invalidateChangedPlanVerification(prev, updated);
       if (prev.plansUploaded && !next.plansUploaded && field !== "plansUploaded") {
         const changed = changedVerificationSources(prev, updated);
@@ -406,17 +391,10 @@ export default function ProjectDetail({
   ];
 
   const handleApprove = async () => {
-    if (saveCompletion.current) await saveCompletion.current;
+    if (conflictProject || !await flushPendingSave()) return;
     const live = currentForm.current;
-    const missingFields: string[] = [];
-    if (!live.landDisturbanceArea) missingFields.push("Disturbed Area");
-    if (!live.projectAddress) missingFields.push("Project Address");
-    if (!live.projectDescription) missingFields.push("Project Description");
-    const warning = missingFields.length
-      ? `\n\nNote: The following fields are empty:\n• ${missingFields.join("\n• ")}\n\nProceed anyway?`
-      : "";
-    if (newVersion && (saving.current || isGenerating || isRetriggering || isAnalyzing || (!live.plansUploaded && !live.isIndustrial))) return;
-    if (!confirm(newVersion ? orderActionConfirmation(live, 'approve') : `Approve "${live.projectName}" for document generation?${warning}`)) return;
+    if (live.status !== project.status || saving.current || isGenerating || isRetriggering || isAnalyzing || (!live.plansUploaded && !live.isIndustrial)) return;
+    if (!confirm(orderActionConfirmation(live, 'approve'))) return;
     setIsGenerating(true);
     try {
       await onUpdate({
@@ -443,7 +421,7 @@ export default function ProjectDetail({
       : "Cancel generation and reset status to Pending Review? Existing files remain available.")) {
       onUpdate({
         ...formData,
-        ...(newVersion ? { plansUploaded: false } : {}),
+        plansUploaded: false,
         status: "Pending Review",
       });
     }
@@ -451,8 +429,8 @@ export default function ProjectDetail({
 
   const handleGenerateAgain = async () => {
     if (saveCompletion.current) await saveCompletion.current;
-    if (newVersion && (saving.current || isGenerating || isRetriggering || isAnalyzing || currentForm.current.status !== 'Generated')) return;
-    if (!confirm(newVersion ? orderActionConfirmation(currentForm.current, 'regenerate') : "Start a new document generation run? Existing files remain available; review the new output receipts before using them.")) return;
+    if (saving.current || isGenerating || isRetriggering || isAnalyzing || currentForm.current.status !== 'Generated') return;
+    if (!confirm(orderActionConfirmation(currentForm.current, 'regenerate'))) return;
     setIsGenerating(true);
     try {
       await onUpdate({ ...currentForm.current, status: "Approved for Generation" });
@@ -511,7 +489,7 @@ export default function ProjectDetail({
       const result = await requestProjectRetrigger(retriggerData);
       if (saveCompletion.current) await saveCompletion.current;
       const prepared = prepareRetriggerSave(lookupBase, requested, currentForm.current, result);
-      const saved = await onUpdate(newVersion ? invalidateChangedPlanVerification(currentForm.current, prepared.submitted) : prepared.submitted, prepared.provenance);
+      const saved = await onUpdate(invalidateChangedPlanVerification(currentForm.current, prepared.submitted), prepared.provenance);
       if (!saved) {
         alert("Lookup results could not be saved. Your edits are kept; review the save error before trying again.");
         return;
@@ -572,9 +550,9 @@ export default function ProjectDetail({
         const filledFields: string[] = [];
 
         // Fill if there is no acreage number yet (empty or text like "See Civil Drawings"); never overwrite a number
-        if (planScanCanFillArea(formData.landDisturbanceArea, newVersion) && raw.estimatedDisturbedArea?.value != null && raw.estimatedDisturbedArea.value !== "N/A") {
+        if (planScanCanFillArea(formData.landDisturbanceArea, true) && raw.estimatedDisturbedArea?.value != null && raw.estimatedDisturbedArea.value !== "N/A") {
           const rawArea = raw.estimatedDisturbedArea.value;
-          const parsed = newVersion ? (hasRecordedAcreage(rawArea) ? Number(rawArea) : NaN) : parseFloat(rawArea);
+          const parsed = hasRecordedAcreage(rawArea) ? Number(rawArea) : NaN;
           if (Number.isFinite(parsed)) { updates.landDisturbanceArea = parsed; filledFields.push("landDisturbanceArea"); }
         }
         if (!formData.soilData && raw.soilComposition && raw.soilComposition !== "N/A") {
@@ -626,38 +604,12 @@ export default function ProjectDetail({
           updates.customerAddress = raw.ownerAddress;
           filledFields.push("customerAddress");
         }
-        // Date validation: only accept MM/DD/YY format
-        if (!formData.projectStartDate && raw.projectStartDate && raw.projectStartDate !== "N/A") {
-          const d = raw.projectStartDate;
-          if (/^\d{2}\/\d{2}\/\d{2}$/.test(d)) {
-            updates.projectStartDate = d;
-            filledFields.push("projectStartDate");
-          } else {
-            // Try to parse and reformat common alternatives
-            const parsed = new Date(d);
-            if (!isNaN(parsed.getTime())) {
-              const mm = String(parsed.getMonth() + 1).padStart(2, "0");
-              const dd = String(parsed.getDate()).padStart(2, "0");
-              const yy = String(parsed.getFullYear()).slice(-2);
-              updates.projectStartDate = `${mm}/${dd}/${yy}`;
-              filledFields.push("projectStartDate");
-            }
-          }
-        }
-        if (!formData.projectFinishDate && raw.projectFinishDate && raw.projectFinishDate !== "N/A") {
-          const d = raw.projectFinishDate;
-          if (/^\d{2}\/\d{2}\/\d{2}$/.test(d)) {
-            updates.projectFinishDate = d;
-            filledFields.push("projectFinishDate");
-          } else {
-            const parsed = new Date(d);
-            if (!isNaN(parsed.getTime())) {
-              const mm = String(parsed.getMonth() + 1).padStart(2, "0");
-              const dd = String(parsed.getDate()).padStart(2, "0");
-              const yy = String(parsed.getFullYear()).slice(-2);
-              updates.projectFinishDate = `${mm}/${dd}/${yy}`;
-              filledFields.push("projectFinishDate");
-            }
+        for (const key of ["projectStartDate", "projectFinishDate"] as const) {
+          if (formData[key] || !raw[key] || raw[key] === "N/A") continue;
+          const day = toDateInputFormat(String(raw[key]), true);
+          if (day) {
+            updates[key] = fromDateInputFormat(day, true);
+            filledFields.push(key);
           }
         }
         if (!formData.projectAddress && raw.siteAddress && raw.siteAddress !== "N/A") {
@@ -682,7 +634,7 @@ export default function ProjectDetail({
         }
         updates.aiFilledFields = Array.from(new Set([...(current.aiFilledFields || []), ...applicable]));
         const updatedForm = { ...current, ...updates };
-        const submitted = newVersion ? invalidateChangedPlanVerification(current, updatedForm) : updatedForm;
+        const submitted = invalidateChangedPlanVerification(current, updatedForm);
         setFormData(submitted);
         const saved = await onUpdate(submitted);
         if (saved && selectedDrawing.current === uploadedFile) selectDrawing(null);
@@ -705,8 +657,8 @@ export default function ProjectDetail({
       </span>
     ) : null;
 
-  const startInputDay = toDateInputFormat(formData.projectStartDate, newVersion);
-  const finishInputDay = toDateInputFormat(formData.projectFinishDate, newVersion);
+  const startInputDay = toDateInputFormat(formData.projectStartDate, true);
+  const finishInputDay = toDateInputFormat(formData.projectFinishDate, true);
   const invalidProjectDates = finishBeforeStart(startInputDay, finishInputDay);
 
   const hasUnsavedChanges = !isApproved && Object.keys(changedProjectFields(baseline.current, formData).patch).length > 1;
@@ -725,7 +677,7 @@ export default function ProjectDetail({
     <>
     {saveError && <div role="alert" className="sticky top-2 z-30 mx-6 mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 shadow-md">
       {saveError}
-      {conflictProject && conflictFields.length > 0 && <button className="ml-3 underline font-semibold" onClick={() => {
+      {conflictProject && !isApproved && conflictFields.length > 0 && <button className="ml-3 underline font-semibold" onClick={() => {
         const resolved = mergeConflictResolution(currentForm.current, baseline.current, conflictProject, conflictFields);
         baseline.current = resolved.baseline;
         currentForm.current = resolved.form;
@@ -883,6 +835,11 @@ export default function ProjectDetail({
               </span>
             </p>
             {newVersion && <OrderHeaderAlerts project={formData} />}
+            <div className="flex flex-wrap gap-2 items-center">
+              <JobShortcut jobs={jobs} link={jobOrderFileLink} open={setPreviewFileName} showFiles={() => focusOrderSection("order-documents")} />
+              <button type="button" className="mt-2 px-2 text-sm text-brand-700 font-semibold" onClick={() => focusOrderSection("order-documents")}>Documents</button>
+              <button type="button" className="mt-2 px-2 text-sm text-brand-700 font-semibold" onClick={() => focusOrderSection("order-environment")}>Environmental review ({review.checks.filter(c => !c.resolved).length + review.siteWarnings.length})</button>
+            </div>
           </div>
         </div>
       </div>
@@ -1017,7 +974,7 @@ export default function ProjectDetail({
                     onChange={(e) =>
                       handleChange(
                         "projectStartDate",
-                        fromDateInputFormat(e.target.value, newVersion),
+                        fromDateInputFormat(e.target.value, true),
                       )
                     }
                     onBlur={saveOnBlur}
@@ -1038,7 +995,7 @@ export default function ProjectDetail({
                     onChange={(e) =>
                       handleChange(
                         "projectFinishDate",
-                        fromDateInputFormat(e.target.value, newVersion),
+                        fromDateInputFormat(e.target.value, true),
                       )
                     }
                     onBlur={saveOnBlur}
@@ -1108,7 +1065,7 @@ export default function ProjectDetail({
                             onChange={(e) => {
                               const file = e.target.files?.[0] ?? null;
                               selectDrawing(file);
-                              if (newVersion && file && formData.plansUploaded) {
+                              if (file && formData.plansUploaded) {
                                 setVerificationResetFields(["Civil Drawings PDF"]);
                                 handleChange("plansUploaded", false);
                               }
@@ -1148,8 +1105,8 @@ export default function ProjectDetail({
 
                       {/* Analysis Result */}
                       {formData.planAnalysisSummary ? (
-                        <PlanResult open={newVersion || undefined} className="order-plan-result rounded-lg border border-violet-200 bg-violet-50/50 p-4 space-y-3">
-                          {newVersion && <summary>Recorded plan analysis</summary>}
+                        <details className="order-plan-result rounded-lg border border-violet-200 bg-violet-50/50 p-4 space-y-3">
+                          <summary className="cursor-pointer text-sm font-semibold text-violet-800">Recorded plan analysis</summary>
                           <h5 className="text-xs font-bold text-violet-700 uppercase tracking-wider flex items-center gap-1.5">
                             <Sparkles className="h-3.5 w-3.5" />
                             AI Plan Analysis
@@ -1288,7 +1245,7 @@ export default function ProjectDetail({
                               </span>
                             </div>
                           )}
-                        </PlanResult>
+                        </details>
                       ) : (
                         <div className="order-plan-empty rounded-lg border border-violet-200 bg-violet-50/50 p-4 space-y-2">
                           <h5 className="text-xs font-bold text-violet-700 uppercase tracking-wider flex items-center gap-1.5">
@@ -1395,12 +1352,16 @@ export default function ProjectDetail({
             <h4 id="order-environment-heading" className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-6 flex items-center gap-2">
               <Map className="h-4 w-4" /> Location & Environmental
             </h4>
-            {review ? <OrderLookupWarnings review={review} /> : lookupWarnings.length > 0 && (
-              <div role="note" aria-label="Lookup review" className="mb-6 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-relaxed text-amber-900">
-                <p className="font-semibold flex items-center gap-2"><AlertTriangle className="h-4 w-4 shrink-0" />Lookup review</p>
-                <ul className="mt-1 space-y-1 list-disc pl-5">
-                  {lookupWarnings.map((warning, index) => <li key={index} className="break-words">{warning}</li>)}
-                </ul>
+            <OrderLookupWarnings review={review} />
+            {!isApproved && formData.latitude && formData.longitude && (!formData.city || !formData.county) && (
+              <div className="mb-4 text-sm text-slate-600">
+                {suggestion ? <button className="font-semibold text-brand-700" onClick={() => {
+                  if (!currentForm.current.county && suggestion.county) handleChange("county", suggestion.county);
+                  if (!currentForm.current.city && suggestion.city) handleChange("city", suggestion.city);
+                  setSuggestion(null);
+                }}>Use suggested location · {[suggestion.city, suggestion.county && suggestion.county + " County"].filter(Boolean).join(", ")}</button>
+                : <button type="button" className="font-semibold text-brand-700" onClick={suggestLocation}>Suggest missing city or county</button>}
+                <p role="status">{geoMessage}</p>
               </div>
             )}
             <div className="order-field-grid grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-8">
@@ -1748,6 +1709,167 @@ export default function ProjectDetail({
 
         {/* Sidebar Column */}
         <div className="space-y-6">
+          {/* Generated Documents Links */}
+          <section id="order-documents" aria-labelledby="order-documents-heading" tabIndex={newVersion ? -1 : undefined} className="order-sheet space-y-3">
+            <h4 id="order-documents-heading" className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
+              <FileText className="h-4 w-4" /> Documents
+            </h4>
+            <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+              <p className="text-sm font-semibold text-slate-800">
+                {dropboxFiles.length > 0
+                  ? `${dropboxFiles.length} PDF${dropboxFiles.length === 1 ? "" : "s"} in Dropbox folder`
+                  : folderState === "loading" || folderState === "error" ? "Dropbox files" : `${recordedFileCount} of ${documentTargets.length} file links recorded`}
+              </p>
+              {!dropboxFiles.length && <p className="text-xs leading-relaxed text-slate-600">
+                Project status and folder links do not confirm document contents or customer delivery.
+              </p>}
+              {project.generationState === "stale" && <p className="text-xs text-amber-800">Earlier inputs · results need a new review.</p>}
+              {generationNote && <p role="note" aria-label="Document review" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-relaxed text-amber-900 break-words"><span className="font-semibold">Document review: </span>{generationNote}</p>}
+              {documentFolderLink && (
+                <a
+                  href={documentFolderLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-brand-700 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+                >Check project folder<ExternalLink className="h-4 w-4" /></a>
+              )}
+              <FolderMessage state={folderState} retry={() => retryFolder(n => n + 1)} count={dropboxFiles.length} />
+              <DropboxRows files={dropboxFiles} open={setPreviewFileName} />
+              {dropboxFiles.length > 0 && <details className="text-xs text-slate-600 leading-relaxed">
+                <summary className="cursor-pointer py-2 font-semibold">Generation history</summary>
+                <p>Project status and folder links do not confirm document contents or customer delivery.</p>
+                {project.generationState === "legacy" && <p>No per-file generation records for this order.</p>}
+                {history.map(name => {
+                  const receipt = currentResults?.[documentKeys[name]];
+                  const link = receipt ? receipt.outcome === "produced" && getAvailableDocumentLink(receipt.url) : jobOrderFileLink;
+                  return <p key={name}>{name} · {link
+                    ? <a href={link} className="underline" target="_blank" rel="noopener noreferrer">Open recorded file</a>
+                    : receipt?.reason || "Link unavailable"}</p>;
+                })}
+              </details>}
+            </div>
+            <div className="space-y-2">
+              {documentTargets.map((doc) => {
+                const found = folderKeys.has(documentKeys[doc]);
+                const automated =
+                  isAutomatedDocument(doc) || doc === "Job Order PDF";
+                const isManualTarget = !automated;
+                const isProjectReady = project.status === "Ready";
+
+                const receipt = currentResults?.[documentKeys[doc]];
+                if (found) {
+                  if (!receipt || receipt.outcome === "produced") return null;
+                  return <p key={doc} className="text-sm text-amber-800">{doc} · {receipt.reason || receipt.outcome.replace(/_/g, " ")}</p>;
+                }
+                const docLink = receipt?.outcome === "produced"
+                  ? getAvailableDocumentLink(receipt.url)
+                  : receipt ? undefined : doc === "Job Order PDF" ? jobOrderFileLink : undefined;
+
+                const isClickable = !!docLink;
+                const Row = isClickable ? "a" : "div";
+                const templateLink = getTemplateDocLink(
+                  project.stateTemplateId || project.stateTemplateName,
+                  doc,
+                );
+
+                return (
+                  <div
+                    key={doc}
+                    className={cn(
+                      "flex flex-col border rounded-xl transition-all overflow-hidden",
+                      isClickable
+                        ? "bg-white border-slate-200 shadow-sm"
+                        : "bg-slate-50 border-slate-200 opacity-80",
+                    )}
+                  >
+                    <Row
+                      {...(docLink
+                        ? { href: docLink, target: "_blank", rel: "noopener noreferrer" }
+                        : {})}
+                      className={cn(
+                        "flex items-center p-3 group relative",
+                        isClickable ? "cursor-pointer" : "cursor-default",
+                      )}
+                    >
+                      <div
+                        className={cn(
+                          "h-8 w-8 rounded-lg flex items-center justify-center mr-3 transition-colors",
+                          isClickable
+                            ? "bg-brand-50 text-brand-600 group-hover:bg-brand-100"
+                            : "bg-slate-200 text-slate-500",
+                        )}
+                      >
+                        <FileText className="h-4 w-4" />
+                      </div>
+                      <div className="flex flex-col">
+                        <span
+                          className={cn(
+                            "text-sm font-medium transition-colors",
+                            isClickable
+                              ? "text-slate-700 group-hover:text-brand-600"
+                              : "text-slate-500",
+                          )}
+                        >
+                          {doc}{" "}
+                          {automated &&
+                            !isManualTarget &&
+                            doc !== "Job Order PDF" &&
+                            "(Automated)"}
+                        </span>
+                        {isManualTarget && !receipt && !dropboxFiles.length && (
+                          <span className="text-[10px] text-orange-600 font-bold uppercase tracking-tight">
+                            Manual - Pending Automation
+                          </span>
+                        )}
+                        {receipt && receipt.outcome !== "produced" && (
+                          <span className="text-xs font-medium text-slate-700">
+                            {{failed:"Output failed",not_configured:"Not configured",review_required:"Needs review"}[receipt.outcome]}
+                          </span>
+                        )}
+                        <span className="text-xs leading-relaxed text-slate-600">
+                          {receipt ? receipt.outcome === "produced" ? !docLink ? "File produced · Link unavailable" : "Provider file recorded" : receipt.reason : isClickable ? "File link recorded" : dropboxFiles.length ? "Check folder · Staff review needed" : "Output unverified · File link unavailable"}
+                        </span>
+                        {automated && !receipt && !isClickable && project.status === "Approved for Generation" && (
+                          <span className="text-xs leading-relaxed text-slate-600">
+                            Approval recorded
+                          </span>
+                        )}
+                        {automated && !receipt && !isApproved && !isGenerationProblem && !isClickable && !isProjectReady && (
+                          <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight">
+                            Awaiting Approval
+                          </span>
+                        )}
+                      </div>
+                      {isClickable && (
+                        <ExternalLink className="h-3 w-3 ml-auto text-slate-400 group-hover:text-brand-400" />
+                      )}
+                    </Row>
+
+                    {templateLink && (
+                      <div className="px-3 pb-2 flex justify-end">
+                        <a
+                          href={templateLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[10px] font-bold text-brand-500 hover:text-brand-700 flex items-center gap-1 bg-brand-50/50 px-2 py-0.5 rounded-full transition-colors"
+                        >
+                          View Template Doc
+                          <ExternalLink className="h-2.5 w-2.5" />
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {files && files.earlier.length > 0 && <details className="rounded-lg border border-slate-200 p-3 text-sm">
+              <summary className="cursor-pointer font-semibold">{project.generationState === "stale" ? "Results from earlier inputs" : "Results with unverified inputs"}</summary>
+              <ul className="mt-2 space-y-2">{files.earlier.map(({name, receipt, link}) =>
+                <li key={name}>{link ? <a className="text-brand-700 underline" href={link} target="_blank" rel="noopener noreferrer">{name} · Open earlier file</a> :
+                  <span>{name} · {receipt.reason || (receipt.outcome === "produced" ? "File produced without a link" : receipt.outcome.replace(/_/g, " "))}</span>}</li>)}</ul>
+            </details>}
+          </div>
+          </section>
+
           {/* Quick Resources */}
           <section id="order-links" aria-labelledby="order-links-heading" tabIndex={newVersion ? -1 : undefined} className="order-sheet bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
             <h4 id="order-links-heading" className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3">
@@ -1755,13 +1877,17 @@ export default function ProjectDetail({
             </h4>
             <div className="flex flex-col gap-1">
               {[
-                { href: newVersion ? documentFolderLink : project.folderLink, icon: FolderOpen, label: "Dropbox Folder" },
+                { href: documentFolderLink, icon: FolderOpen, label: "Dropbox Folder" },
                 { href: jobOrderFileLink, icon: FileText, label: "Job Order PDF" },
-                { href: newVersion ? getAvailableDocumentLink(project.civilDrawingsLink) : project.civilDrawingsLink, icon: FileCode, label: "Civil Drawings" },
-                { href: newVersion ? getAvailableDocumentLink(project.invoiceLink) : project.invoiceLink, icon: CreditCard, label: "Invoice" },
-                { href: newVersion ? getAvailableDocumentLink(project.trelloLink) : project.trelloLink, icon: Trello, label: "Trello Card" },
+                { href: getAvailableDocumentLink(project.civilDrawingsLink), icon: FileCode, label: "Civil Drawings" },
+                { href: getAvailableDocumentLink(project.invoiceLink), icon: CreditCard, label: "Invoice" },
+                { href: getAvailableDocumentLink(project.trelloLink), icon: Trello, label: "Trello Card" },
               ].map(({ href, icon: Icon, label }) =>
-                href ? (
+                label === "Job Order PDF" && jobs.length ? (
+                  <button type="button" key={label} onClick={openJob} className="flex items-center gap-2.5 px-2.5 py-2 text-sm text-brand-700 font-medium">
+                    <FileText className="h-4 w-4" />Job Order PDF
+                  </button>
+                ) : href ? (
                   <a
                     key={label}
                     href={href}
@@ -1834,37 +1960,38 @@ export default function ProjectDetail({
                 </span>
               )}
             </h4>
-            {!review && <p className="text-sm text-slate-500 mb-6 leading-relaxed">
+            <p className="text-sm text-slate-500 mb-6 leading-relaxed">
               {isGenerated
-                ? "Automated generation recorded. Check individual file links and review notes below; the full package and delivery still need separate review."
+                ? "Automated generation recorded. Check the files in Documents and confirm delivery separately."
                 : isApproved
-                  ? "Approval recorded. Check individual file links below."
+                  ? "Approval recorded. Check the files in Documents."
                   : isGenerationProblem
-                    ? "Generation needs review. Check output details below, then retry when ready."
+                    ? "Generation needs review. Check Documents before retrying."
                     : isManual
                       ? "Marked for manual processing. Handled outside system."
                       : isNew
                         ? "Review request details. Accept to process or delete if invalid."
                         : "Review accuracy. Approve to trigger generation."}
-            </p>}
-
+            </p>
+            {historicalApproval(project) && <p className="mb-4 text-sm text-amber-800">Past approval · Check the original folder and delivery records before starting any new work.</p>}
             <div className="space-y-4">
               {!isApproved && !isManual && (
                 <div className="space-y-3">
-                  {newVersion && !getAvailableDocumentLink(formData.civilDrawingsLink) && !documentFolderLink && (
+                  {!getAvailableDocumentLink(formData.civilDrawingsLink) && !documentFolderLink && (
                     <p className="text-sm text-slate-600">No drawings or folder link is recorded. Obtain the civil plans separately before verifying them.</p>
                   )}
                   <label className="flex items-center p-3 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer hover:border-brand-300 transition-colors">
                     <input
                       type="checkbox"
                       checked={formData.plansUploaded || false}
+                      disabled={isAnalyzing || isSaving || planSourcesChanged(baseline.current, formData)}
                       onChange={(e) =>
                         handleChange("plansUploaded", e.target.checked)
                       }
                       className="h-4 w-4 text-brand-600 rounded border-slate-300 focus:ring-brand-500"
                     />
                     <span className="ml-3 text-sm font-medium text-slate-700 leading-tight">
-                      {newVersion && !documentFolderLink ? "I have obtained and verified the civil plans for this order" : "I have verified civil plans are in the dropbox folder"}
+                      {!documentFolderLink ? "I have obtained and verified the civil plans for this order" : "I verified the civil plans in Dropbox"}
                     </span>
                   </label>
 
@@ -1925,7 +2052,7 @@ export default function ProjectDetail({
                   <button
                     onClick={handleApprove}
                     disabled={
-                      isGenerating || isRetriggering || isSaving || (newVersion && isAnalyzing) ||
+                      !!conflictProject || isGenerating || isRetriggering || isSaving || isAnalyzing ||
                       (!formData.plansUploaded && !formData.isIndustrial)
                     }
                     className="w-full flex items-center justify-center px-4 py-2.5 border border-transparent text-sm font-medium rounded-lg text-white bg-brand-600 hover:bg-brand-700 focus:ring-4 focus:ring-brand-500/20 disabled:opacity-70 disabled:cursor-not-allowed transition-all shadow-md shadow-brand-600/20"
@@ -1993,198 +2120,22 @@ export default function ProjectDetail({
                   </button>
 
                   {isGenerated && (
+                    <details>
+                    <summary className="text-sm font-semibold cursor-pointer text-slate-700 py-2">More actions</summary>
+                    {!project.plansUploaded && <p className="text-sm text-amber-800">Reopen and verify the plans before generating again.</p>}
                     <button
                       onClick={handleGenerateAgain}
-                      disabled={isGenerating || isRetriggering || isSaving}
+                      disabled={isGenerating || isRetriggering || isSaving || !project.plansUploaded || isAnalyzing}
                       className="w-full flex items-center justify-center px-4 py-2.5 border border-transparent text-sm font-medium rounded-lg text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-70 disabled:cursor-not-allowed transition-all shadow-sm"
                     >
                       {isGenerating ? "Starting generation..." : "Generate again"}
                     </button>
+                    </details>
                   )}
                 </>
               )}
             </div>
-            {review && <OrderReviewStatus project={project} review={review} />}
-          </section>
 
-          {/* Generated Documents Links */}
-          <section id="order-documents" aria-labelledby="order-documents-heading" tabIndex={newVersion ? -1 : undefined} className="order-sheet space-y-3">
-            <h4 id="order-documents-heading" className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
-              <FileText className="h-4 w-4" /> Documents to be Generated
-            </h4>
-            <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
-              <p className="text-sm font-semibold text-slate-800">
-                {recordedFileCount === 0 && dropboxFiles.length > 0
-                  ? `${dropboxFiles.length} PDF${dropboxFiles.length === 1 ? "" : "s"} in Dropbox folder`
-                  : `${recordedFileCount} of ${documentTargets.length} file links recorded`}
-              </p>
-              <p className="text-xs leading-relaxed text-slate-600">
-                Project status and folder links do not confirm document contents or customer delivery.
-              </p>
-              {project.generationState === "stale" && <p className="text-xs text-amber-800">Earlier inputs · results need a new review.</p>}
-              {generationNote && <p role="note" aria-label="Document review" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-relaxed text-amber-900 break-words"><span className="font-semibold">Document review: </span>{generationNote}</p>}
-              {documentFolderLink && (
-                <a
-                  href={documentFolderLink}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-brand-700 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
-                >Check project folder<ExternalLink className="h-4 w-4" /></a>
-              )}
-              {dropboxConfigured && (dropboxLoading || dropboxFiles.length > 0) && (
-                <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                  <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                    Dropbox PDFs ({dropboxFiles.length})
-                  </p>
-                  {dropboxLoading ? (
-                    <p className="text-xs text-slate-500 flex items-center gap-1.5">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking Dropbox folder...
-                    </p>
-                  ) : (
-                    <div className="space-y-1.5">
-                      {dropboxFiles.map((df) => (
-                        <div
-                          key={df.id || df.name}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2"
-                        >
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-medium text-slate-800" title={df.name}>
-                              {df.name}
-                            </p>
-                            <p className="text-[10px] text-slate-500">
-                              {df.editableCandidate ? "Editable Job Order PDF" : "PDF Preview"}
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setPreviewFileName(df.name)}
-                            style={{ minHeight: "32px" }}
-                            className="shrink-0 rounded-md border border-brand-200 bg-white px-2.5 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-50"
-                          >
-                            {df.editableCandidate ? "Preview & Edit" : "Preview"}
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-            <div className="space-y-2">
-              {documentTargets.map((doc) => {
-                const automated =
-                  isAutomatedDocument(doc) || doc === "Job Order PDF";
-                const isManualTarget = !automated;
-                const isProjectReady = project.status === "Ready";
-
-                const receipt = currentResults?.[documentKeys[doc]];
-                const docLink = receipt?.outcome === "produced"
-                  ? getAvailableDocumentLink(receipt.url)
-                  : receipt ? undefined : doc === "Job Order PDF" ? jobOrderFileLink : undefined;
-
-                const isClickable = !!docLink;
-                const Row = isClickable ? "a" : "div";
-                const templateLink = getTemplateDocLink(
-                  project.stateTemplateId || project.stateTemplateName,
-                  doc,
-                );
-
-                return (
-                  <div
-                    key={doc}
-                    className={cn(
-                      "flex flex-col border rounded-xl transition-all overflow-hidden",
-                      isClickable
-                        ? "bg-white border-slate-200 shadow-sm"
-                        : "bg-slate-50 border-slate-200 opacity-80",
-                    )}
-                  >
-                    <Row
-                      {...(docLink
-                        ? { href: docLink, target: "_blank", rel: "noopener noreferrer" }
-                        : {})}
-                      className={cn(
-                        "flex items-center p-3 group relative",
-                        isClickable ? "cursor-pointer" : "cursor-default",
-                      )}
-                    >
-                      <div
-                        className={cn(
-                          "h-8 w-8 rounded-lg flex items-center justify-center mr-3 transition-colors",
-                          isClickable
-                            ? "bg-brand-50 text-brand-600 group-hover:bg-brand-100"
-                            : "bg-slate-200 text-slate-500",
-                        )}
-                      >
-                        <FileText className="h-4 w-4" />
-                      </div>
-                      <div className="flex flex-col">
-                        <span
-                          className={cn(
-                            "text-sm font-medium transition-colors",
-                            isClickable
-                              ? "text-slate-700 group-hover:text-brand-600"
-                              : "text-slate-500",
-                          )}
-                        >
-                          {doc}{" "}
-                          {automated &&
-                            !isManualTarget &&
-                            doc !== "Job Order PDF" &&
-                            "(Automated)"}
-                        </span>
-                        {isManualTarget && !receipt && (
-                          <span className="text-[10px] text-orange-600 font-bold uppercase tracking-tight">
-                            Manual - Pending Automation
-                          </span>
-                        )}
-                        {receipt && receipt.outcome !== "produced" && (
-                          <span className="text-xs font-medium text-slate-700">
-                            {{failed:"Output failed",not_configured:"Not configured",review_required:"Needs review"}[receipt.outcome]}
-                          </span>
-                        )}
-                        <span className="text-xs leading-relaxed text-slate-600">
-                          {receipt ? receipt.outcome === "produced" ? newVersion && !docLink ? "File produced · Link unavailable" : "Provider file recorded" : receipt.reason : isClickable ? "File link recorded" : "Output unverified · File link unavailable"}
-                        </span>
-                        {automated && !receipt && !isClickable && project.status === "Approved for Generation" && (
-                          <span className="text-xs leading-relaxed text-slate-600">
-                            Approval recorded
-                          </span>
-                        )}
-                        {automated && !receipt && !isApproved && !isGenerationProblem && !isClickable && !isProjectReady && (
-                          <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight">
-                            Awaiting Approval
-                          </span>
-                        )}
-                      </div>
-                      {isClickable && (
-                        <ExternalLink className="h-3 w-3 ml-auto text-slate-400 group-hover:text-brand-400" />
-                      )}
-                    </Row>
-
-                    {templateLink && (
-                      <div className="px-3 pb-2 flex justify-end">
-                        <a
-                          href={templateLink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[10px] font-bold text-brand-500 hover:text-brand-700 flex items-center gap-1 bg-brand-50/50 px-2 py-0.5 rounded-full transition-colors"
-                        >
-                          View Template Doc
-                          <ExternalLink className="h-2.5 w-2.5" />
-                        </a>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-              {files && files.earlier.length > 0 && <details className="rounded-lg border border-slate-200 p-3 text-sm">
-              <summary className="cursor-pointer font-semibold">{project.generationState === "stale" ? "Results from earlier inputs" : "Results with unverified inputs"}</summary>
-              <ul className="mt-2 space-y-2">{files.earlier.map(({name, receipt, link}) =>
-                <li key={name}>{link ? <a className="text-brand-700 underline" href={link} target="_blank" rel="noopener noreferrer">{name} · Open earlier file</a> :
-                  <span>{name} · {receipt.reason || (receipt.outcome === "produced" ? "File produced without a link" : receipt.outcome.replace(/_/g, " "))}</span>}</li>)}</ul>
-            </details>}
-          </div>
           </section>
 
           {/* Financials */}
@@ -2217,7 +2168,7 @@ export default function ProjectDetail({
                     />
                   </div>
                 </div>
-                {(newVersion ? getAvailableDocumentLink(project.invoiceLink) : project.invoiceLink) ? (
+                {(getAvailableDocumentLink(project.invoiceLink)) ? (
                   <a
                     href={project.invoiceLink}
                     target="_blank"
@@ -2242,6 +2193,7 @@ export default function ProjectDetail({
     {previewFileName && (
       <OrderDocumentModal
         project={formData}
+        navigationGuard={modalGuard}
         fileName={previewFileName}
         folderLink={documentFolderLink}
         onClose={() => setPreviewFileName(null)}
