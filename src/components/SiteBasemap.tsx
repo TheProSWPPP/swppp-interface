@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from "react";
 import { Crosshair, Minus, Plus } from "lucide-react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { parcelQuery, type SitePoint } from "../siteMap";
+import { parcelImage, parcelQuery, type ParcelSource, type SitePoint } from "../siteMap";
 
 export type View = { center: SitePoint; zoom: number };
 type Props = {
@@ -10,7 +10,7 @@ type Props = {
   view: MutableRefObject<View>;
   aerial: boolean;
   water: boolean;
-  parcels: boolean;
+  parcels?: ParcelSource;
   expanded: boolean;
 };
 
@@ -117,6 +117,7 @@ export default function SiteBasemap({ site, view, aerial, water, parcels, expand
 
   useEffect(() => {
     if (!parcels) return;
+    const source = parcels;
     const instance = map.current!;
     const outlines = L.geoJSON(undefined, {
       interactive: false,
@@ -127,12 +128,18 @@ export default function SiteBasemap({ site, view, aerial, water, parcels, expand
         fill: false,
       },
     }).addTo(instance);
+    let overlay: L.ImageOverlay | undefined;
+    function clear() {
+      outlines.clearLayers();
+      overlay?.remove();
+      overlay = undefined;
+    }
     let request: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout>;
     function update() {
       request?.abort();
       clearTimeout(timer);
-      outlines.clearLayers();
+      clear();
       if (instance.getZoom() < 16) {
         setParcelState("Zoom in for parcel lines.");
         return;
@@ -143,19 +150,47 @@ export default function SiteBasemap({ site, view, aerial, water, parcels, expand
       setParcelState("Loading parcels…");
       timer = setTimeout(async () => {
         try {
+          const options: RequestInit = {
+            signal: AbortSignal.any([controller.signal, AbortSignal.timeout(22000)]),
+            credentials: "omit",
+            referrerPolicy: "no-referrer",
+          };
+          if (source.format === "image") {
+            const sw = L.CRS.EPSG3857.project(bounds.getSouthWest());
+            const ne = L.CRS.EPSG3857.project(bounds.getNorthEast());
+            const size = instance.getSize();
+            const response = await fetch(
+              parcelImage(source, [sw.x, sw.y, ne.x, ne.y], size.x, size.y),
+              options,
+            );
+            if (!response.ok || !response.headers.get("content-type")?.startsWith("image/png")) throw Error();
+            const blob = await response.blob();
+            if (controller.signal.aborted) return;
+            const url = URL.createObjectURL(blob);
+            controller.signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
+            overlay = L.imageOverlay(url, bounds, { interactive: false });
+            overlay.on("error", () => {
+              if (!controller.signal.aborted) setParcelState("Parcel lines unavailable.");
+            });
+            overlay.on("load", () => {
+              if (!controller.signal.aborted) setParcelState("");
+            });
+            overlay.addTo(instance);
+            return;
+          }
           const response = await fetch(
-            parcelQuery(bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()),
-            {
-              signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
-              credentials: "omit",
-              referrerPolicy: "no-referrer",
-            },
+            parcelQuery(source, bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()),
+            options,
           );
           if (!response.ok) throw Error();
           const data = await response.json();
           if (controller.signal.aborted) return;
           if (data.type !== "FeatureCollection" || !Array.isArray(data.features)) throw Error();
-          if (data.features.length >= 1000 || data.properties?.exceededTransferLimit) {
+          if (
+            data.features.length >= 2000 ||
+            data.exceededTransferLimit ||
+            data.properties?.exceededTransferLimit
+          ) {
             setParcelState("Zoom in for parcel lines.");
             return;
           }
@@ -172,6 +207,7 @@ export default function SiteBasemap({ site, view, aerial, water, parcels, expand
       instance.off("moveend", update);
       clearTimeout(timer);
       request?.abort();
+      clear();
       outlines.remove();
     };
   }, [lat, lon, expanded, view, parcels, retry]);
@@ -216,6 +252,11 @@ export default function SiteBasemap({ site, view, aerial, water, parcels, expand
       {message && (
         <div role="status" className="site-status">
           {message}
+          {parcels && parcelState.startsWith("Zoom in") && zoom < 19 && (
+            <button type="button" onClick={() => map.current?.setZoom(Math.max(16, zoom + 1))}>
+              Zoom to parcels
+            </button>
+          )}
           {/unavailable|longer/.test(message) && (
             <button type="button" onClick={() => setRetry((n) => n + 1)}>
               Retry

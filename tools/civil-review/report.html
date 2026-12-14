@@ -682,7 +682,9 @@
       source(selected);
     }
     const nav = $("nav");
-    ["Order audit", "Stormwater", "3D terrain"].forEach((txt, i) =>
+    const tabs = ["Order audit", "Stormwater"];
+    if (data.surface?.points?.length >= 3 && data.surface?.tri?.length) tabs.push("3D terrain");
+    tabs.forEach((txt, i) =>
       button(nav, txt, () => {
         observer?.disconnect();
         mark(nav, i);

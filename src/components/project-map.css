@@ -1,14 +1,16 @@
-.project-map, .project-map-empty {
+.project-map, .project-map-empty, .site-messages {
   grid-column:1/-1;
   min-width:0;
   color:#254c65;
   font-size:13px;
   line-height:1.55;
 }
-.project-map-empty {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.project-map-empty {padding:8px 12px;display:grid;grid-template-columns:16px minmax(0,1fr);align-items:center;column-gap:8px}
+.project-map-empty button {grid-column:2;justify-self:start;min-height:44px}
+.project-map {scroll-margin-top:115px}
 .project-map-empty button,.site-info a,.site-plans a {color:#065d89;font-weight:650;text-decoration:underline;text-underline-offset:3px}
 .project-map {border:1px solid #d6e3ec;border-radius:16px;background:#f6fafc;overflow:hidden}
-.site-view {position:relative}
+.site-view {position:relative;container-type:inline-size}
 .site-window,.site-paper {position:relative;isolation:isolate;overflow:hidden}
 .site-window {height:clamp(280px,22vw,356px);background:#dbe8ee}
 .site-window .site-canvas {width:100%;height:100%;background:#e2edf2;z-index:0}
@@ -22,55 +24,89 @@
 .site-toolbar,.site-zoom,.site-status,.site-credit {position:absolute;z-index:1}
 .site-toolbar {inset:12px 12px auto;display:flex;align-items:center;justify-content:space-between;gap:6px;pointer-events:none}
 .site-toolbar>*,.site-zoom,.site-status {pointer-events:auto;background:#fff;box-shadow:0 2px 14px #061d3452;border-radius:11px}
-.site-toolbar>div {display:flex;gap:2px;padding:3px}
+.site-toolbar>div {display:flex;gap:4px;padding:3px}
 .project-map :is(.site-toolbar,.site-zoom,.site-layers,.site-status) button {
-  display:flex;align-items:center;justify-content:center;gap:7px;min-width:40px;
-  min-height:40px;color:#16405b;font:720 13px var(--title-font);padding:0 11px;
+  display:flex;align-items:center;justify-content:center;gap:7px;min-width:44px;
+  min-height:44px;color:#16405b;font:720 13px var(--title-font);padding:0 11px;
 }
-.project-map .site-toolbar>div button {min-height:34px}
+.project-map .site-toolbar>div button {min-height:44px}
 .project-map .site-zoom button {padding:0}
 .project-map button:enabled:hover {background:#e3f2f8}
 .project-map button:disabled {opacity:.5}
 .project-map :is(.site-toolbar,.site-layers) button[aria-pressed=true] {background:#0b496b;color:white}
 .project-map button:focus-visible {outline:3px solid #24a9ea;outline-offset:1px}
-.site-zoom {display:grid;right:12px;bottom:34px}
+.site-zoom {display:grid;right:12px;bottom:36px}
 .site-zoom button+button {border-top:1px solid #dfe9ee}
 .project-map .site-credit {bottom:0;right:0;font:11px/1.6 "Open Sans",sans-serif;background:#fffffff2;color:#144460;padding:1px 7px;border-radius:6px 0 0}
 .site-status {left:12px;bottom:39px;max-width:calc(100% - 76px);padding:7px 12px;font-size:12px;display:flex;flex-wrap:wrap;align-items:center}
 .project-map .site-status button {color:#076391;text-decoration:underline}
-.site-layers {display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:6px 10px;background:white}
+.site-layers {display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 10px;background:white}
 .site-layers span {display:flex;align-items:center;gap:5px;margin-left:auto;color:#536c81;font-size:12px}
 .site-layers span svg {color:#0077b7}
+.site-info a {display:inline-flex;align-items:center;min-height:44px}
 .site-info,.site-conflict {border-top:1px solid #dfebf1;padding:10px 16px;font-size:12px}
-.site-conflict {display:flex;gap:9px;color:#80400f;background:#fff7e8;border-color:#f8e6c6}
+.site-conflict {overflow-wrap:anywhere;display:flex;gap:9px;color:#80400f;background:#fff7e8;border-color:#f8e6c6}
 .site-conflict svg {flex:none;margin-top:1px}
 .project-map dialog {padding:0;margin:auto;background:#fff;border:0;border-radius:18px;width:min(1440px,96vw);max-width:none;max-height:95dvh;color:#254c65;overscroll-behavior:contain}
 .project-map dialog::backdrop {background:#051f35ac;backdrop-filter:blur(5px)}
 .project-map:has(dialog) {min-height:350px}
 body:has(.project-map dialog[open]) {overflow:hidden}
 .site-view[data-expanded=true] .site-window {height:clamp(290px,calc(93dvh - 154px),1100px)}
-.site-view:has(.site-plans) .site-toolbar {position:sticky;top:0;padding:10px;inset-inline:0;background:#e6f0f5}
+.site-view:has(.site-plans) .site-toolbar {position:sticky;z-index:3;top:0;padding:10px;inset-inline:0;background:#e6f0f5}
 .site-view:has(.site-plans) .site-toolbar>* {box-shadow:0 1px 5px #061d3418}
 .site-plans {padding:14px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
-.site-plans a {display:inline-flex;align-items:center;gap:6px}
+.site-plans a {min-height:44px;display:inline-flex;align-items:center;gap:6px}
 .site-plans ul {max-height:240px;overflow:auto}
 .site-plans li {border-top:1px solid #dce7ee;padding:10px 0}
 .site-plans li b {display:block}
-.site-paper {overflow:visible;max-width:1000px;justify-self:center}
+
+.site-plans .plan-heading {display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center}
+.plan-heading:empty {display:none}
+.plan-heading select {min-width:145px;max-width:100%;min-height:44px}
+.plan-layout {display:grid;grid-template-columns:minmax(0,1fr) clamp(210px,30%,310px);border:1px solid #cfdee7;border-radius:12px;background:white;overflow:hidden}
+.plan-stage,.plan-sidebar {min-width:0}
+.plan-stage {display:flex;flex-direction:column;background:#e8f0f5}
+.plan-tools-row,.plan-index-title {display:flex;gap:8px;align-items:center;min-height:54px;padding:5px 9px;border-bottom:1px solid #d6e3ec;background:white}
+.plan-tools-row {justify-content:flex-end}
+.plan-tools-row span {font-weight:650;font-variant-numeric:tabular-nums;min-width:45px;text-align:center}
+.project-map .plan-tools-row button {width:44px;height:44px;display:grid;place-items:center;padding:0;background:#f0f6fa;color:#0b496b;border-radius:9px}
+.plan-viewport {overflow:auto;position:relative;max-height:52dvh;overscroll-behavior:contain}
+.site-view[data-expanded=true] .plan-viewport {max-height:63dvh}
+.plan-viewport:focus-visible {outline:3px solid #1177a4;outline-offset:-3px}
+.site-paper {min-height:48px}
 .site-paper img {width:100%;display:block}
-.project-map .site-paper button {position:absolute;transform:translate(-50%,-50%);border-radius:50%;width:26px;height:26px;min-height:0;min-width:0;padding:0;background:#05648a;color:white;border:2px solid white;box-shadow:0 1px 5px #0e2d4a55}
-.project-map .site-paper button:is(:hover,[aria-pressed=true]) {background:#9e3f11;z-index:2}
-.site-crop {max-height:160px;max-width:100%;justify-self:center}
+.project-map .site-paper .sheet-marker {position:absolute;display:grid;place-items:center;transform:translate(-50%,-50%);width:44px;height:44px;min-width:44px;padding:0;background:transparent;border:0;box-shadow:none}
+.sheet-marker span {display:flex;align-items:center;justify-content:center;gap:2px;min-width:30px;height:30px;padding:0 6px;font-weight:700;background:#075780;color:white;border:2px solid white;border-radius:16px;box-shadow:0 1px 5px #0e2d4a66}
+.sheet-marker:is(:hover,[aria-pressed=true]) span {background:#9e3f11;box-shadow:0 0 0 2px #9e3f11}
+.plan-stage p {padding:10px 13px;color:#405d70;font-size:12px}
+.plan-sidebar {border-left:1px solid #d6e3ec}
+.plan-index-title {justify-content:space-between;padding-inline:12px}
+.project-map .plan-link {min-height:44px;color:#065d89;text-decoration:underline;font-weight:650}
+.plan-ref-list {padding:6px;max-height:270px;overflow:auto;display:grid;gap:8px}
+.project-map .plan-ref-list button {display:flex;gap:9px;min-height:44px;align-items:center;padding:6px 9px;text-align:left;border-radius:8px;color:#254c65;font-weight:600;overflow-wrap:anywhere}
+.plan-ref-list button span {flex:none;display:grid;place-items:center;background:#eaf2f7;border-radius:50%;width:24px;height:24px;color:#0b496b;font-size:12px}
+.project-map .plan-ref-list button[aria-pressed=true] {background:#0b496b;color:white}
+.plan-detail {border-top:1px solid #d6e3ec;padding:12px;overflow-wrap:anywhere}
+.site-crop {display:block;margin:8px auto 0;max-height:175px;max-width:100%;object-fit:contain}
+@container(max-width:610px){
+  .plan-layout {grid-template-columns:minmax(0,1fr)}
+  .plan-sidebar {border-left:0;border-top:1px solid #d6e3ec}
+  .plan-ref-list {max-height:174px}
+  .plan-tools-row {justify-content:center}
+  .site-plans {padding:9px;gap:9px}
+  .site-view:has(.site-plans) .site-toolbar {padding:6px}
+  .project-map .site-toolbar>div button {padding:0 6px;font-size:12px}
+}
 @media (pointer:coarse) {
   .site-view[data-expanded=false] .site-canvas {touch-action:pan-y}
 }
 @media (max-width:480px) {
   .site-toolbar {inset:8px 8px auto}
-  .project-map .site-toolbar>div button {padding:0 8px;font-size:12px}
+  .site-view:has(.site-plans) .site-toolbar {padding:6px}
   .site-zoom {right:8px}
   .site-layers {padding:6px}
   .site-layers span {margin:1px 8px 4px}
-  .site-view[data-expanded=true] .site-window {height:65dvh}
+  .site-view[data-expanded=true] .site-window {height:clamp(280px,60dvh,610px)}
 }
 @media (prefers-reduced-motion:no-preference) {
   .workspace-shell .project-map :is(.site-toolbar,.site-layers,.site-zoom) button {transition:background-color .2s,color .2s !important}

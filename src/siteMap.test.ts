@@ -4,7 +4,16 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Project } from "./data";
 import ProjectMap from "./components/ProjectMap";
 import { OrderMapLink } from "./components/OrderFieldControl";
-import { readSheets, parcelCoverage, parcelQuery, siteContext, sitePoint } from "./siteMap";
+import {
+  readReview,
+  parcelSource,
+  parcelImage,
+  countyConflict,
+  pinGroups,
+  parcelQuery,
+  siteContext,
+  sitePoint,
+} from "./siteMap";
 
 const project = Object.freeze<Project>({
   status: "Generated",
@@ -58,14 +67,17 @@ describe("read-only site map", () => {
     );
     expect(markup).toContain("Review coordinates");
     expect(markup).not.toContain("site-window");
+    expect(markup).toContain("Drainage plan");
+    expect(markup).toContain("Check the site address");
+    expect(markup).not.toContain("The pin uses");
     expect(renderToStaticMarkup(createElement(OrderMapLink, { latitude, longitude }))).not.toContain("href");
   });
 
   it("limits the parcel source to the matching county and location", () => {
-    expect(parcelCoverage(project, [38.02, -84.5])).toBe(true);
-    expect(parcelCoverage({ ...project, state: "Ohio" }, [38.02, -84.5])).toBe(false);
-    expect(parcelCoverage(project, [39, -84.5])).toBe(false);
-    const query = new URL(parcelQuery(-84.6, 38, -84.4, 38.2));
+    expect(parcelSource(project, [38.02, -84.5])?.label).toContain("Fayette");
+    expect(parcelSource({ ...project, state: "Ohio" }, [38.02, -84.5])).toBeUndefined();
+    expect(parcelSource(project, [39, -84.5])).toBeUndefined();
+    const query = new URL(parcelQuery(parcelSource(project, [38.02, -84.5])!, -84.6, 38, -84.4, 38.2));
     expect(query.searchParams.get("outFields")).toBe("OBJECTID");
     expect(query.searchParams.get("geometryType")).toBe("esriGeometryEnvelope");
     expect(query.href).not.toContain(project.id);
@@ -98,8 +110,76 @@ describe("read-only site map", () => {
       { ...sheet, image: "javascript:alert()" },
     ];
     expect(
-      readSheets('<script type="application/json" id="data">' + JSON.stringify({ maps }) + "</script>"),
-    ).toEqual([sheet]);
-    expect(() => readSheets("<script>bad()</script>")).toThrow();
+      readReview('<script type="application/json" id="data">' + JSON.stringify({ maps }) + "</script>"),
+    ).toEqual({ maps: [sheet], hasTerrain: false });
+    expect(() => readReview("<script>bad()</script>")).toThrow();
+  });
+
+  it("uses state-specific sources with bounded and anonymous map requests", () => {
+    const tx = parcelSource({ ...project, state: "Texas", countyFips: "48453" }, [30.27, -97.74])!;
+    expect(tx.format).toBe("image");
+    const request = new URL(parcelImage(tx, [10, 20, 30, 40], 600, 400));
+    expect(request.hostname).toBe("feature.geographic.texas.gov");
+    expect(request.searchParams.get("bboxSR")).toBe("3857");
+    expect(request.searchParams.get("size")).toBe("600,400");
+    const fl = parcelSource({ ...project, state: "FL", countyFips: "12095" }, [28.5, -81.4])!;
+    expect(fl.format).toBe("geojson");
+    expect(fl.label).toContain("Florida");
+    expect(parcelSource({ ...project, state: "FL", countyFips: "42091" }, [28.5, -81.4])).toBeUndefined();
+    expect(parcelSource({ ...project, state: "TX" }, [40, -75])).toBeUndefined();
+    expect(parcelSource({ ...project, state: "Ohio", countyFips: "21067" }, [38.02, -84.5])).toBeUndefined();
+  });
+
+  it("flags mismatched state and county without substituting a location", () => {
+    const wrong = { ...project, state: "Florida", countyFips: "42091" };
+    expect(countyConflict(wrong)).toBe("Pennsylvania");
+    expect(countyConflict({ ...wrong, state: "PA" })).toBeUndefined();
+    expect(countyConflict({ ...wrong, countyFips: "" })).toBeUndefined();
+    expect(renderToStaticMarkup(createElement(ProjectMap, { project: wrong }))).toContain("Pennsylvania");
+  });
+
+  it("only advertises terrain with a valid surface", () => {
+    const parse = (surface: unknown) =>
+      readReview(
+        '<script type="application/json" id="data">' + JSON.stringify({ maps: [], surface }) + "</script>",
+      ).hasTerrain;
+    const points = [
+      [1, 2, 3],
+      [2, 4, 5],
+      [1, 1, 1],
+    ];
+    expect(parse({ points, tri: [[0, 1, 2]] })).toBe(true);
+    for (const bad of [
+      null,
+      {},
+      { points, tri: [] },
+      { points, tri: [[0, 1, 4]] },
+      { points, tri: [[1, 1, 2]] },
+    ])
+      expect(parse(bad)).toBe(false);
+  });
+
+  it("groups close labels without hiding any or changing the PDF positions", () => {
+    const pins: [number, number][] = [
+      [0, 0],
+      [0.01, 0.01],
+      [1, 1],
+      [0.5, 0.5],
+      [1, 1],
+      [0.91, 0.87],
+    ];
+    const refs = pins.map((pin) => ({ pin, topic: "Access", image: "", label: "" }));
+    for (const width of [200, 281, 640, 1024, 1800]) {
+      const height = width / 2;
+      const groups = pinGroups(refs, width, height);
+      expect(groups.flatMap((g) => g.ids).sort()).toEqual([0, 1, 2, 3, 4, 5]);
+      for (const g of groups) {
+        expect(g.x >= 22 && g.x <= width - 22 && g.y >= 22 && g.y <= height - 22).toBe(true);
+        for (const other of groups)
+          if (g !== other)
+            expect(Math.max(Math.abs(g.x - other.x), Math.abs(g.y - other.y))).toBeGreaterThanOrEqual(52);
+      }
+    }
+    expect(refs[0].pin).toEqual([0, 0]);
   });
 });
