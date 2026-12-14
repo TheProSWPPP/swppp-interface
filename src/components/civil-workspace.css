@@ -1,11 +1,11 @@
 /* Documents uses the same survey print across the register and the order. */
-.workspace-shell:has(.workspace-area-dashboard) {
+.workspace-shell {
   --title-font: "Manrope Variable", "Open Sans", sans-serif;
   --sheet-edge: #dce6ee;
   --motion: cubic-bezier(.22,.82,.22,1);
   background: #f0f5f8;
 }
-.workspace-shell .workspace-main:has(.workspace-area-dashboard) {max-width:1392px;padding-top:26px}
+.workspace-shell .workspace-main:not(.workspace-main-sdr) {max-width:1392px;padding-top:26px}
 .workspace-area-dashboard {
   --queue-ink:#102f47;
   --queue-blue:#076391;
@@ -14,8 +14,8 @@
   --workspace-radius:10px;
 }
 @media(min-width:1200px){
-  .workspace-shell:has(.workspace-area-dashboard) .workspace-header {padding-inline:max(32px,calc((100vw - 1328px) / 2));min-height:70px}
-  .workspace-shell:has(.workspace-area-dashboard) .workspace-nav-item[aria-current] {background:#e5f3fa;color:#08527f}
+  .workspace-shell:not(.workspace-shell-sdr) .workspace-header {padding-inline:max(32px,calc((100vw - 1328px) / 2));min-height:70px}
+  .workspace-shell .workspace-nav-item[aria-current] {background:#e5f3fa;color:#08527f}
 }
 .order-workspace {margin-top:0}
 .survey-header {
@@ -167,7 +167,7 @@
   .project-queue .queue-tools {gap:7px;min-width:0}
 }
 @media(max-width:767px){
-  .workspace-shell .workspace-main:has(.workspace-area-dashboard) {padding:14px 12px 40px}
+  .workspace-shell .workspace-main:not(.workspace-main-sdr) {padding:14px 12px 40px}
   .order-workspace .survey-header {padding:10px 19px 21px;border-radius:16px 16px 0 0}
   .survey-print {opacity:.42;width:76%}
   .order-workspace .order-jumps {padding-inline:10px;margin-bottom:14px;gap:0;flex-wrap:wrap}

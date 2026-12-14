@@ -1,3 +1,4 @@
+import { SuiteBanner } from "./SuiteBanner";
 import {
   Workflow,
   Sparkles,
@@ -10,15 +11,9 @@ import {
 
 export default function SystemDocs() {
   return (
-    <div className="max-w-5xl mx-auto space-y-10 pb-20">
+    <div className="max-w-5xl mx-auto space-y-6 pb-20">
+      <SuiteBanner title="System docs">Lead imports, CMD refresh schedules, content generation and Pipedrive flags.</SuiteBanner>
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 lg:p-12">
-        <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight mb-3">
-          System docs
-        </h1>
-        <p className="text-slate-500 leading-relaxed mb-8 max-w-3xl">
-          Lead imports, CMD refresh schedules, content generation and Pipedrive flags.
-        </p>
-
         {/* ============= 1. LEAD PIPELINE ============= */}
         <Section
           icon={<Workflow className="h-6 w-6" />}

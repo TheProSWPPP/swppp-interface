@@ -1,0 +1,214 @@
+/* Shared surfaces outside the project register. Keep menus and dialogs in their own stacking contexts. */
+.workspace-shell {
+  --panel-shadow: 0 2px 4px #163c5405, 0 9px 24px #163c5406;
+  --workspace-radius: 10px;
+}
+.workspace-shell .suite-banner {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:16px;
+  min-height:132px;
+  padding:28px 32px;
+}
+.workspace-shell .suite-banner h1 {
+  font:760 clamp(27px,2.4vw,34px)/1.2 var(--title-font);
+  color:white;
+  letter-spacing:-.04em;
+  overflow-wrap:anywhere;
+  margin:0;
+}
+.workspace-shell .suite-banner p {
+  margin:8px 0 0;
+  color:#d5ebf5;
+  font-size:14px;
+  line-height:1.55;
+}
+.workspace-shell .suite-banner :is(.workspace-button,.sdr-live-refresh) {
+  border:0;
+  border-radius:11px;
+  background:white;
+  color:#0d4365;
+  padding-inline:17px;
+  box-shadow:0 3px 12px #08243724;
+}
+.workspace-shell .suite-banner :is(.workspace-button,.sdr-live-refresh):enabled:hover {background:#ddf6ff}
+.workspace-shell .suite-banner :is(.sales-freshness,.sdr-live-freshness) {color:white;font-weight:600;text-shadow:0 1px 3px #0b2841}
+.workspace-shell .suite-banner :is(.sales-freshness.is-stale,.sales-freshness.is-unknown,.sdr-live-freshness.is-stale) {color:#ffe2ae}
+.workspace-shell .suite-banner .sdr-live-freshness:not(.is-stale)>span {background:#71ebca}
+.workspace-shell .workspace-location:has(+ .workspace-area .suite-banner) {display:none}
+
+.workspace-shell .workspace-area :is(.sales-access,.sales-period-panel,.sales-summary,.sales-trend,.sales-table-scroll,
+  .sdr-live-work,.sdr-recent-replies,.sdr-activity,.sdr-section,.workspace-settings-list,.workspace-status-strip),
+.workspace-shell .workspace-legacy>div>.bg-white.border,
+.workspace-shell .sdr-workspace-content>div>.bg-white.border {
+  background:white;
+  border:1px solid var(--sheet-edge);
+  border-radius:18px;
+  box-shadow:var(--panel-shadow);
+}
+.workspace-shell :is(.workspace-legacy,.sales-page,.sdr-workspace) :is(h1,h2,h3) {font-family:var(--title-font)}
+.workspace-shell .workspace-settings {max-width:none}
+.workspace-settings .workspace-settings-list {padding-inline:26px}
+.workspace-settings-list>div:last-child {border-bottom:0}
+.workspace-area-leads [data-upload-kind] {border-radius:18px;border-width:1.5px}
+.workspace-area-leads [data-upload-kind] > svg {color:#257198;background:#edf7fc;border-radius:14px;padding:13px;width:56px;height:56px}
+.workspace-area-leads [data-upload-kind][aria-disabled=false]:is(:hover,:focus-visible) {background:#f9fdff;border-color:#2283ad;box-shadow:0 8px 22px #2959780c}
+.workspace-shell .workspace-status-strip {overflow:hidden}
+.workspace-shell .workspace-status-strip button {border-radius:0}
+.workspace-shell .workspace-status-strip button[aria-pressed=false]:hover {background:#f5fafc}
+.workspace-shell .workspace-status-strip button:focus-visible {outline-offset:-4px}
+.workspace-shell .workspace-legacy :is(thead,tbody tr:hover),.sdr-workspace-content table tbody tr:hover {background-color:#f6fafc}
+
+/* Account selection */
+.sdr-access {
+  max-width:824px;
+  margin:clamp(28px,8vh,90px) auto 48px;
+  padding-inline:24px;
+  color:#405c73;
+}
+.sdr-access .suite-banner {margin-bottom:20px;min-height:156px}
+.sdr-access .survey-print {width:64%}
+.sdr-access.sdr-password {max-width:520px}
+.sdr-password form {background:white;border:1px solid var(--sheet-edge);border-radius:18px;padding:24px;box-shadow:var(--panel-shadow)}
+.sdr-password>p {color:#526a80}
+.sdr-seats {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.sdr-seats button {
+  display:flex;align-items:center;text-align:left;gap:15px;
+  padding:19px;
+  background:white;
+  border:1px solid var(--sheet-edge);
+  border-radius:16px;
+  box-shadow:var(--panel-shadow);
+  overflow-wrap:anywhere;
+}
+.sdr-seats button>svg {flex:none;color:#51819b}
+.sdr-seats button .text-sm {font:750 16px/1.35 var(--title-font);letter-spacing:-.025em;color:#102f47}
+.sdr-seats button .text-xs {margin-top:3px;color:#526a80}
+.sdr-initials {
+  display:grid;place-items:center;flex:none;width:46px;height:46px;
+  border-radius:15px;background:#def1fa;color:#105782;font:800 15px var(--title-font);
+}
+.sdr-seats button:nth-child(3n+2) .sdr-initials {background:#dcf4f0;color:#116760}
+.sdr-seats button:nth-child(3n) .sdr-initials {background:#e8edfb;color:#405b8d}
+.sdr-seats button:is(:enabled:hover,:focus-visible,[aria-busy=true]) {border-color:#77afcb;box-shadow:0 6px 20px #204a6714}
+.sdr-seats button[aria-busy=true] {background:#f1faff}
+
+/* Sales */
+.sales-page .sales-access {padding:28px;gap:20px}
+.sales-access>svg {flex:none;color:#0b6489;background:#e6f4f9;width:54px;height:54px;padding:13px;border-radius:16px}
+.sales-access>div {flex:1}
+.sales-access h2 {font-size:20px;letter-spacing:-.03em;font-weight:750}
+.sales-page .sales-period-panel {padding:16px 20px 2px}
+.sales-page :is(.sales-period-shortcuts,.sales-segments) {background:#edf4f8;border-radius:13px;padding:4px}
+.sales-page :is(.sales-period-shortcuts,.sales-segments) button {border-radius:10px}
+.sales-page :is(.sales-period-shortcuts,.sales-segments) button[aria-pressed=true] {
+  background:#0b5b82;box-shadow:0 2px 5px #0d476625;
+}
+.sales-page .sales-year-select {border-radius:10px}
+.sales-page .sales-summary-label h2 {font-size:14px;font-weight:720}
+.sales-page .sales-summary-item>strong {font-family:var(--title-font);letter-spacing:-.045em}
+.sales-page .sales-summary-item.is-company_won_booked_value {background:linear-gradient(115deg,#f1fcf8,#f7fcfc)}
+.sales-page .sales-chart-tooltip {border-radius:12px;box-shadow:0 8px 18px #07283d25}
+
+/* SDR navigation and reporting */
+.workspace-shell .sdr-workspace {--sdr-blue:#086796;--sdr-border:var(--sheet-edge);--sdr-muted:#536c81;background:#0c334e}
+.workspace-shell .sdr-workspace-body {background:#f0f5f8}
+.workspace-shell .sdr-workspace-content table th {
+  color:#435f73;font-size:12px;letter-spacing:.015em;font-weight:650;
+}
+.workspace-shell .sdr-workspace-content table :is(td,th) {border-color:var(--sheet-edge)}
+.workspace-shell .sdr-workspace-content table thead {background:#f6fafc}
+.workspace-shell .sdr-workspace-content :is(input,textarea,select):focus-visible {
+  outline:2px solid #197da7;box-shadow:0 0 0 5px #148cbc13;
+}
+.workspace-shell .sdr-workspace .sdr-sidebar {
+  background:linear-gradient(165deg,#0b2841,#0c334e 54%,#0b4860);
+  border:0;color:#c6ddea;scrollbar-width:thin;scrollbar-color:#446c86 #0c334e;
+}
+.workspace-shell .sdr-workspace-brand>div {display:flex;align-items:center;gap:11px;color:#79e0e2}
+.workspace-shell .sdr-workspace-brand strong {font:800 20px var(--title-font);letter-spacing:-.04em;color:white}
+.workspace-shell .sdr-lane-switch {padding:4px;border-radius:12px;background:#061d3380}
+.workspace-shell .sdr-lane-switch button {color:#c6ddea;border-radius:9px}
+.workspace-shell .sdr-lane-switch button[aria-pressed=true] {background:#eff9ff;color:#113e58}
+.workspace-shell .sdr-nav-item {color:#c9dfed;font-weight:600;border-radius:10px}
+.workspace-shell .sdr-nav-item:hover {color:white;background:#ffffff0d}
+.workspace-shell .sdr-nav-item[aria-current],.workspace-shell .sdr-menu-close {color:white}
+.workspace-shell .sdr-nav-item[aria-current]>svg {color:#74e3e3}
+.workspace-shell .sdr-nav-highlight {background:#1b526f;border:1px solid #ffffff14;border-radius:10px;box-shadow:inset 3px 0 #67dcd7}
+.workspace-shell .sdr-nav-separated {border-color:#ffffff21}
+.workspace-shell .sdr-nav-badge {color:#d9f9ff;background:#ffffff19}
+.workspace-shell .sdr-sidebar-footer {position:relative;isolation:isolate;color:#c6ddea}
+.sdr-sidebar-footer .survey-print {width:100%;height:72px;top:auto;bottom:-12px;opacity:.26;mask-image:linear-gradient(0deg,#000,transparent)}
+.workspace-shell .sdr-breadcrumb strong {font:760 17px var(--title-font);letter-spacing:-.035em;color:#102f47}
+.workspace-shell .sdr-live-heading {min-height:108px;padding-block:22px}
+.sdr-stat-tile .text-2xl {font:760 27px var(--title-font);letter-spacing:-.03em}
+.sdr-stat-tile .h-7 {flex:none}
+.workspace-shell .sdr-live-action-icon {background:#eaf5fa;color:#0d618a}
+.workspace-shell .sdr-live-action:hover .sdr-live-action-icon {background:#dceffa}
+.workspace-shell .sdr-live-attention-list .sdr-live-action-icon {background:#fff3e4;color:#9c5724}
+.workspace-shell .sdr-workspace-content :is(.rounded-2xl,.rounded-3xl).border.bg-white {border-color:var(--sheet-edge);border-radius:16px;box-shadow:var(--panel-shadow)}
+.workspace-shell .sdr-workspace-content :is(button,input,select,textarea):focus-visible {outline-offset:2px}
+@media(min-width:768px) {
+  .workspace-shell .sdr-workspace {grid-template-columns:clamp(218px,17vw,254px) minmax(0,1fr)}
+}
+@media(min-width:768px) and (max-width:1199px) {
+  .workspace-shell .sdr-workspace,.workspace-shell .sdr-sidebar {min-height:calc(100dvh - 60px)}
+}
+@media(max-width:767px) {
+  .workspace-shell .suite-banner {padding:22px 20px;border-radius:16px;min-height:112px;align-items:flex-start;flex-direction:column;justify-content:center;gap:14px}
+  .workspace-shell .suite-banner .survey-print {opacity:.36}
+  .workspace-shell .suite-banner p {font-size:13px}
+  .workspace-shell .sdr-live-heading {min-height:0}
+  .workspace-shell .sdr-workspace-body {min-height:calc(100dvh - 60px)}
+  .workspace-shell .sdr-workspace {background:#f0f5f8}
+  .workspace-shell .sdr-sidebar.is-open {height:100dvh;overscroll-behavior:contain}
+  .sales-page .sales-page-heading p {max-width:none}
+  .sales-page .sales-summary-item {display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px}
+  .sales-page .sales-summary-comparison {width:100%}
+  .sales-page .sales-summary-item>strong {font-size:clamp(23px,6.6vw,28px)}
+  .sales-page .sales-segments button {white-space:normal;line-height:1.28}
+  .sales-page .sales-trend-heading>div:first-child {align-items:start;flex-direction:column}
+  .sales-page .sales-month-inspector dl {grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+
+  .sdr-access {padding-inline:16px;margin-top:18px}
+  .sdr-seats {gap:10px}
+  .sdr-seats button {padding:13px;gap:12px}
+  .sdr-initials {height:40px;width:40px;border-radius:12px}
+  .sdr-seats button .text-sm {font-size:15px}
+  .sales-page .sales-access {padding:22px;gap:16px}
+  .sales-page .sales-period-panel {padding:12px 12px 2px}
+  .sales-page .sales-heading-actions {width:100%;flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+  .workspace-settings .workspace-settings-list {padding-inline:18px}
+  .workspace-shell .workspace-legacy>div>.bg-white.p-8 {padding:18px;overflow-wrap:anywhere}
+  .workspace-shell .workspace-status-strip button {padding:12px 10px;gap:7px;overflow-wrap:anywhere}
+}
+@media(max-width:389px) {
+  .sales-page .sales-period-shortcuts {display:grid;grid-template-columns:1fr 1fr}
+  .sales-page .sales-period-shortcuts button:last-child:nth-child(odd) {grid-column:span 2}
+  .sales-page .sales-date-fields label {flex-basis:100%}
+  .sales-page .sales-summary-item {display:block}
+  .sales-page .sales-summary-item>strong {margin:5px 0}
+  .sales-page .sales-year-select {flex-basis:100%}
+}
+@media(max-width:610px) {
+  .sdr-seats {grid-template-columns:1fr}
+  .workspace-shell .sdr-live-tools {flex-wrap:wrap;gap:10px}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .workspace-shell :is(.sdr-seats button,.sdr-seats button>svg,.sdr-nav-item,.sdr-lane-switch button,.sdr-live-action,.sdr-live-action-arrow,
+    .sdr-activity button,.sdr-switch-user,.sales-date-adjustment summary svg,.sales-page button,.suite-banner button,
+    .workspace-status-strip button,[data-upload-kind],.sdr-workspace-content table tbody tr) {
+    transition:background-color .19s,border-color .19s,color .19s,box-shadow .22s,transform .28s var(--motion) !important;
+  }
+  .sdr-sidebar.is-open {animation:suite-menu-in .21s var(--motion)}
+  .sdr-seats button:enabled:hover {transform:translateY(-2px)}
+  .sdr-seats button:enabled:hover>svg,.workspace-shell .sdr-workspace .sdr-live-action:hover .sdr-live-action-arrow {transform:translateX(3px) !important}
+  .workspace-shell .workspace-tools,.sdr-seats,.sdr-password form,.sales-access {animation:suite-arrival .32s var(--motion) both}
+  .sales-page :is(.sales-current-line,.sales-current-bar) {animation:suite-reveal .55s var(--motion)}
+  .sales-page .sales-chart-highlight {transition:opacity .15s,fill .15s !important}
+}
+@keyframes suite-menu-in {from {transform:translateX(-22px)}}
+@keyframes suite-arrival {from {opacity:0;transform:translateY(7px)}}
+@keyframes suite-reveal {from {clip-path:inset(0 100% 0 0)} to {clip-path:inset(0)}}

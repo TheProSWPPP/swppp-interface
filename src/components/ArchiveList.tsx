@@ -1,6 +1,7 @@
+import { SuiteBanner } from "./SuiteBanner";
 import { useState, useEffect } from "react";
 import { Calendar, RotateCcw, AlertCircle } from "lucide-react";
-import { ListRowsSkeleton, Skeleton } from "./Skeleton";
+import { ListRowsSkeleton } from "./Skeleton";
 
 interface ArchiveListProps {
   onRestore: () => void;
@@ -47,31 +48,11 @@ export default function ArchiveList({ onRestore }: ArchiveListProps) {
     }
   };
 
-  if (isLoading) {
-    return (
-      <div className="space-y-6">
-        <div className="bg-white px-6 py-5 rounded-xl border border-slate-200 shadow-sm space-y-2">
-          <Skeleton className="h-5 w-40" />
-          <Skeleton className="h-3.5 w-80" />
-        </div>
-        <ListRowsSkeleton rows={3} />
-      </div>
-    );
-  }
-
   return (
     <div className="space-y-6">
-      <div className="bg-white px-6 py-5 rounded-xl border border-slate-200 shadow-sm">
-        <h3 className="text-base font-semibold leading-6 text-slate-900">
-          Archived Projects
-        </h3>
-        <p className="mt-1 text-sm text-slate-500">
-          Projects are automatically permanently deleted 30 days after being
-          archived.
-        </p>
-      </div>
+      <SuiteBanner title="Archived Projects">Projects are permanently deleted 30 days after archiving.</SuiteBanner>
 
-      {loadError ? (
+      {isLoading ? <ListRowsSkeleton rows={3} /> : loadError ? (
         <div className="text-center py-12 bg-white rounded-xl border border-slate-200 border-dashed">
           <div className="mx-auto mb-3 h-10 w-10 rounded-full bg-red-50 flex items-center justify-center text-red-500">
             <AlertCircle className="h-5 w-5" />

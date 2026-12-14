@@ -19,6 +19,7 @@ import { getUser, getToken, type SdrUser } from "./lib/sdrApi";
 import "./components/workspace/workspace.css";
 import "@fontsource-variable/manrope";
 import "./components/civil-workspace.css";
+import "./components/workspace/suite.css";
 
 function App() {
   const [projects, setProjects] = useState<Project[]>([]);

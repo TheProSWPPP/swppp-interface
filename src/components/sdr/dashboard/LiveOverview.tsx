@@ -1,3 +1,4 @@
+import { SuiteBanner } from "../../SuiteBanner";
 import { useEffect, useState } from 'react';
 import { AlertCircle, ArrowRight, CheckCircle2, Inbox, ListChecks, RefreshCw, Target, Users } from 'lucide-react';
 import { getLiveOverview, type LiveOverviewAction, type SdrLiveOverview } from '../../../lib/sdrLiveOverviewApi';
@@ -34,13 +35,12 @@ export default function LiveOverview({ refreshKey, onRefresh, onNavigate, metric
   }), [refreshKey,onWorkspaceLoaded]);
 
   return <div className="sdr-live-overview">
-    <header className="sdr-live-heading">
-      <div><h1>Outreach</h1></div>
+    <SuiteBanner className="sdr-live-heading" title="Outreach" actions={
       <div className="sdr-live-tools">
         <span className={`sdr-live-freshness ${error ? 'is-stale' : ''}`}><span aria-hidden="true" />{loading ? data ? `Updating · prior check ${time(data.collectedAt)}` : 'Updating…' : error ? `Refresh needed · prior check ${data ? time(data.collectedAt) : 'unknown'}` : data ? `Checked ${time(data.collectedAt)}` : 'Not checked'}</span>
         <button type="button" className="sdr-live-refresh" onClick={onRefresh} disabled={loading} aria-label="Refresh workspace"><RefreshCw size={18} aria-hidden="true" className={loading ? 'sdr-refreshing' : undefined} /><span>Refresh</span></button>
       </div>
-    </header>
+    } />
     <ActivityFeed refreshKey={refreshKey}/>
     {error && <div role="alert" className="sdr-live-error"><AlertCircle size={18} aria-hidden="true" /><span>{data ? 'The workspace could not refresh. These counts are from the last check.' : 'Current workload could not be loaded.'}</span><button onClick={onRefresh} type="button">Try again</button></div>}
     {!data ? <>

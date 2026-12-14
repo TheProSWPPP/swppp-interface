@@ -1,3 +1,4 @@
+import { SuiteBanner } from "./SuiteBanner";
 import { isTeamSender } from "./sdr/teamSender";
 import {DraftReplacementReview} from './sdr/DraftReplacementReview';
 import {previewEmailDocument, firstTouchPreview} from '../lib/sdrPreviewEmail';
@@ -28,8 +29,7 @@ import {
   Bell,
   Search,
   Send,
-  ShieldCheck,
-  Sparkles,
+  Loader2,
   StickyNote,
   Target,
   X,
@@ -361,14 +361,8 @@ function UserPicker({ onSignIn }: { onSignIn: (u: SdrUser) => void }) {
 
   if (requirePassword && pending) {
     return (
-      <div className="max-w-sm mx-auto py-12">
-        <div className="text-center mb-6">
-          <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-100 text-brand-700 mb-3">
-            <ShieldCheck className="h-6 w-6" />
-          </div>
-          <h2 className="text-2xl font-semibold text-slate-900">{pending.display_name}</h2>
-          <p className="text-sm text-slate-500 mt-1">Enter your password to continue.</p>
-        </div>
+      <div className="sdr-access sdr-password">
+        <SuiteBanner title={pending.display_name}>Enter your password to continue.</SuiteBanner>
         {error && (
           <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 flex items-center gap-2">
             <AlertCircle className="h-4 w-4" />
@@ -384,6 +378,8 @@ function UserPicker({ onSignIn }: { onSignIn: (u: SdrUser) => void }) {
         >
           <input
             type="password"
+            aria-label="Password"
+            autoComplete="current-password"
             autoFocus
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -413,18 +409,10 @@ function UserPicker({ onSignIn }: { onSignIn: (u: SdrUser) => void }) {
   }
 
   return (
-    <div className="max-w-xl mx-auto py-12">
-      <div className="text-center mb-8">
-        <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-100 text-brand-700 mb-3">
-          <Sparkles className="h-6 w-6" />
-        </div>
-        <h2 className="text-2xl font-semibold text-slate-900">Who's working?</h2>
-        <p className="text-sm text-slate-500 mt-1">
-          {requirePassword
-            ? "Pick your name, then enter your password."
-            : "Pick your name to see your draft queue. No password — the dashboard already gates access."}
-        </p>
-      </div>
+    <div className="sdr-access">
+      <SuiteBanner title="SDR workspace">
+        {requirePassword ? "Choose your name, then enter your password." : "Choose your name to open your outreach dashboard."}
+      </SuiteBanner>
       {error && (
         <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 flex items-center gap-2">
           <AlertCircle className="h-4 w-4" />
@@ -432,21 +420,19 @@ function UserPicker({ onSignIn }: { onSignIn: (u: SdrUser) => void }) {
         </div>
       )}
       {!users && !error && (
-        <div className="text-center text-slate-400 text-sm">Loading users…</div>
+        <div role="status">Loading users…</div>
       )}
+      {users?.length === 0 && !error && <p role="status">No SDR accounts are available.</p>}
       {users && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="sdr-seats" aria-busy={!!busy}>
           {users.map((u) => (
             <button
               key={u.username}
               onClick={() => onPickUser(u)}
               disabled={!!busy}
-              className={cn(
-                "group flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-left transition-all duration-200 hover:border-brand-300 hover:shadow-sm",
-                busy === u.username && "opacity-50",
-              )}
+              aria-busy={busy === u.username}
             >
-              <div className="h-10 w-10 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center font-bold">
+              <div className="sdr-initials" aria-hidden="true">
                 {initials(u.display_name)}
               </div>
               <div className="flex-1">
@@ -456,7 +442,7 @@ function UserPicker({ onSignIn }: { onSignIn: (u: SdrUser) => void }) {
                     who could reach the page. Everyone recognises their own name without it. */}
                 <div className="text-xs text-slate-500">{u.username}</div>
               </div>
-              <ChevronRight className="h-4 w-4 text-slate-300 group-hover:text-brand-500" />
+              {busy === u.username ? <Loader2 className="motion-safe:animate-spin" size={18} /> : <ChevronRight size={18} />}
             </button>
           ))}
         </div>
@@ -2615,8 +2601,9 @@ function QueueView({
 
   return (
     <div>
-      <h1 className="mb-2 text-2xl font-semibold text-slate-900">{statusFilter === "failed" ? "Recent failed drafts" : "Outreach queue"}</h1>
-      <p className="mb-4 text-sm text-slate-600">Counts for the loaded {statusFilter === "failed" ? "failed-draft" : statusFilter === "open" ? "open-draft" : "recent-draft"} view. {statusFilter === "all" ? "Latest 200 drafts; older history is not shown." : hasMore ? "Showing the latest 250 matching drafts. More matching drafts exist." : ""}</p>
+      <SuiteBanner className="mb-5" title={statusFilter === "failed" ? "Recent failed drafts" : "Outreach queue"}>
+        Counts for the loaded {statusFilter === "failed" ? "failed-draft" : statusFilter === "open" ? "open-draft" : "recent-draft"} view. {statusFilter === "all" ? "Latest 200 drafts; older history is not shown." : hasMore ? "Showing the latest 250 matching drafts. More matching drafts exist." : ""}
+      </SuiteBanner>
       {drafts && statusFilter !== "failed" && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
           <StatTile label="Open" value={counts.open} icon={<Inbox className="h-4 w-4" />} tone="indigo" />
@@ -3450,9 +3437,9 @@ function StatTile({
     rose: "bg-rose-50 text-rose-700",
   };
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</span>
+    <div className="sdr-stat-tile rounded-2xl border border-slate-200 bg-white px-4 py-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-semibold text-slate-600">{label}</span>
         <span className={cn("h-7 w-7 rounded-lg inline-flex items-center justify-center", tones[tone])}>{icon}</span>
       </div>
       <div className="text-2xl font-semibold text-slate-900 mt-1">{value}</div>

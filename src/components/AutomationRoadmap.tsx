@@ -1,3 +1,4 @@
+import { SuiteBanner } from "./SuiteBanner";
 import { useState, useEffect, useCallback } from "react";
 import { cn } from "../utils";
 import {
@@ -9,7 +10,6 @@ import {
   ArrowUp,
   ArrowDown,
   MessageSquarePlus,
-  ListChecks,
 } from "lucide-react";
 
 type TaskStatus = "planned" | "in_progress" | "blocked" | "done";
@@ -158,25 +158,13 @@ export default function AutomationRoadmap() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
-            <ListChecks className="h-6 w-6 text-brand-600" />
-            Roadmap
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Shared list of automation work. Edit, reorder, and post updates.
-          </p>
-        </div>
-        {!adding && (
-          <button
-            onClick={() => setAdding(true)}
-            className="flex items-center gap-2 text-sm font-semibold px-4 py-2 rounded-xl bg-brand-600 text-white hover:bg-brand-700 transition-colors"
-          >
-            <Plus className="h-4 w-4" /> Add task
-          </button>
-        )}
-      </div>
+      <SuiteBanner title="Roadmap" actions={!adding && (
+        <button className="workspace-button" onClick={() => setAdding(true)}>
+          <Plus className="h-4 w-4" /> Add task
+        </button>
+      )}>
+        Shared list of automation work. Edit, reorder, and post updates.
+      </SuiteBanner>
 
       {adding && (
         <div className="flex items-center gap-2 bg-white border border-slate-200 rounded-xl p-3 shadow-sm">

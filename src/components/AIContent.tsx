@@ -1,3 +1,4 @@
+import { SuiteBanner } from "./SuiteBanner";
 import { useState, useEffect, useCallback } from "react";
 import type { AIContentItem } from "../data";
 import { US_STATES, NATIONWIDE } from "../data";
@@ -299,6 +300,7 @@ export default function AIContent() {
 
   return (
     <div className="space-y-6">
+      <SuiteBanner title="AI Content">Review article drafts and track publishing by state.</SuiteBanner>
       {/* Stat Cards — clickable */}
       <div className="workspace-status-strip grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         {statCards.map((card) => (

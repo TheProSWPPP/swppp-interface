@@ -1,16 +1,11 @@
+import { SuiteBanner } from "./SuiteBanner";
 import { ShieldCheck, Database, Map, ClipboardList } from "lucide-react";
 
 export default function Methodology() {
   return (
-    <div className="max-w-4xl mx-auto space-y-12 pb-20">
+    <div className="max-w-4xl mx-auto space-y-6 pb-20">
+      <SuiteBanner title="Methodology">Data sources and checks used to prepare SWPPP documents.</SuiteBanner>
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-8 lg:p-12">
-        <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight mb-4">
-          Methodology
-        </h1>
-        <p className="text-slate-500 mb-10 leading-relaxed">
-          Data sources and checks used to prepare SWPPP documents.
-        </p>
-
         <div className="space-y-12">
           {/* Endangered Species */}
           <section className="space-y-4">

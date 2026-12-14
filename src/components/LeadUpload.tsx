@@ -1,3 +1,4 @@
+import { SuiteBanner } from "./SuiteBanner";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Upload, CheckCircle2, AlertCircle, Loader2, FileText, Trash2 } from "lucide-react";
 import {
@@ -238,18 +239,22 @@ export default function LeadUpload() {
 
   return (
     <div>
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-slate-900">Lead Import</h1>
-        <p className="text-sm text-slate-500 mt-1">
-          Upload a CSV to prepare construction leads for Pipedrive.
-        </p>
-      </div>
+      <SuiteBanner className="mb-6" title="Lead Import">Upload a CSV to prepare construction leads for Pipedrive.</SuiteBanner>
 
       <div className="grid gap-4 md:grid-cols-2">
         {UPLOAD_ZONES.map((zone) => (
           <div
             key={zone.kind}
             data-upload-kind={zone.kind}
+            role="button"
+            tabIndex={isUploading ? -1 : 0}
+            aria-disabled={isUploading}
+            onKeyDown={(event) => {
+              if (!isUploading && (event.key === "Enter" || event.key === " ")) {
+                event.preventDefault();
+                fileInputRefs.current[zone.kind]?.click();
+              }
+            }}
             onDrop={(e) => onDrop(e, zone.kind)}
             onDragOver={(e) => { e.preventDefault(); setDragOver(zone.kind); }}
             onDragLeave={() => setDragOver(null)}

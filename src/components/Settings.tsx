@@ -1,3 +1,4 @@
+import { SuiteBanner } from "./SuiteBanner";
 import { ShieldCheck, Database, Server } from "lucide-react";
 
 const sections = [
@@ -9,8 +10,7 @@ const sections = [
 export default function Settings() {
   return (
     <section className="workspace-settings">
-      <div className="workspace-page-heading"><h1>Settings</h1></div>
-      <p className="workspace-source-note">These settings are managed outside this page.</p>
+      <SuiteBanner title="Settings">These settings are managed outside this page.</SuiteBanner>
       <dl className="workspace-settings-list">
         {sections.map(({ title, icon: Icon, description }) => (
           <div key={title}>
