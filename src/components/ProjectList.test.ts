@@ -116,10 +116,50 @@ describe("queue sorting and search", () => {
   });
   it("counts search matches before status filtering, and keeps past approvals within review", () => {
     const filtered = projectQueue(rows, "ky LEXINGTON example", "review", "due", today);
-    expect(filtered.counts).toEqual({ all: 1, historical: 0, new: 0, review: 1, ready: 0, progress: 0 });
+    expect(filtered.counts).toEqual({
+      daily: 0,
+      older: 1,
+      all: 1,
+      historical: 0,
+      new: 0,
+      review: 1,
+      ready: 0,
+      progress: 0,
+    });
     expect(filtered.rows[0].project.id).toBe("p1");
     const history = projectQueue(rows, "buyer", "historical", "due", today);
-    expect(history.counts).toEqual({ all: 5, historical: 1, new: 1, review: 2, ready: 2, progress: 0 });
+    expect(history.counts).toEqual({
+      daily: 1,
+      older: 2,
+      all: 5,
+      historical: 1,
+      new: 1,
+      review: 2,
+      ready: 2,
+      progress: 0,
+    });
     expect(history.rows.map((r) => r.project.id)).toEqual(["p4"]);
+  });
+  it("uses calendar days and keeps undated orders, failures and active jobs visible", () => {
+    const input = [
+      { ...make(1, "Pending Review"), dueDate: "2026-11-14 00:01:00" },
+      { ...make(2, "Pending Review"), dueDate: "11/13/26" },
+      { ...make(3, "Pending Review"), dueDate: "unknown" },
+      { ...make(4, "Generation Failed"), dueDate: "2026-01-01" },
+      { ...make(5, "Processing"), dueDate: "2026-01-01" },
+      { ...make(6, "Approved for Generation"), dueDate: "2026-01-01", generationState: "current" as const },
+      { ...make(7, "Pending Review"), dueDate: "2027-01-01" },
+      { ...make(8, "Approved for Generation"), dueDate: "2026-01-01", generationState: "legacy" as const },
+      { ...make(9, "Generated"), dueDate: "2026-11-15" },
+    ];
+    const before = structuredClone(input);
+    const daily = projectQueue(input, "", "daily", "due", today);
+    expect(daily.rows.map((r) => r.project.id).sort()).toEqual(["p1", "p3", "p4", "p5", "p6", "p7"]);
+    expect(daily.counts).toMatchObject({ daily: 6, older: 2, all: 9, ready: 1, historical: 1 });
+    expect(projectQueue(input, "", "older", "due", today).rows.map((r) => r.project.id)).toEqual([
+      "p2",
+      "p8",
+    ]);
+    expect(input).toEqual(before);
   });
 });

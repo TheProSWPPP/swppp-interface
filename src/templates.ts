@@ -530,7 +530,8 @@ export function getTemplateName(templateIdOrName?: string): string | undefined {
   const template = STATE_TEMPLATES.find(
     (t) => t.id === templateIdOrName || t.name === templateIdOrName
   );
-  return template ? template.name : templateIdOrName;
+  // Do not display opaque, unrecognized template IDs as a project location.
+  return template ? template.name : /^[a-f0-9]{24}$/i.test(templateIdOrName) ? undefined : templateIdOrName;
 }
 
 const colors = [

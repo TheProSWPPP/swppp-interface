@@ -32,6 +32,8 @@ interface ProjectListProps {
 }
 
 const filters = [
+  { key: "daily", label: "Daily work" },
+  { key: "older", label: "Older review" },
   { key: "all", label: "All" },
   ...DOCUMENT_GROUPS,
   { key: "historical", label: "Past approvals" },
@@ -92,6 +94,7 @@ export default function ProjectList(props: ProjectListProps) {
   };
   const changeQuery = (text: string) => {
     reset();
+    if (statusFilter === "daily" && !searchQuery.trim() && text.trim()) onStatusFilterChange("all");
     onSearchQueryChange(text);
   };
   const toggle = (id: string) =>
@@ -145,7 +148,7 @@ export default function ProjectList(props: ProjectListProps) {
               ref={search}
               type="text"
               aria-label="Search projects"
-              placeholder="Search projects"
+              placeholder={statusFilter === "daily" ? "Search all projects" : "Search projects"}
               title="Search by project, company, location, contact, email or ID"
               value={searchQuery}
               onChange={(e) => changeQuery(e.target.value)}
@@ -184,22 +187,19 @@ export default function ProjectList(props: ProjectListProps) {
       <div className="queue-sheet">
         <div className="queue-filterbar">
           <div className="queue-tabs" role="group" aria-label="Filter projects by status">
-            {filters.map(({ key, label }) => (
-              <button
-                key={key}
-                aria-pressed={statusFilter === key}
-                aria-label={label + " (" + counts[key] + ")"}
-                title={
-                  key === "historical"
-                    ? "Legacy approvals over 30 days past due, also in Needs review"
-                    : label
-                }
-                onClick={() => changeFilter(key === statusFilter ? "all" : key)}
-              >
-                {label}
-                <span>{counts[key]}</span>
-              </button>
-            ))}
+            {filters
+              .filter(({ key }) => key !== "historical")
+              .map(({ key, label }) => (
+                <button
+                  key={key}
+                  aria-pressed={statusFilter === key || (statusFilter === "historical" && key === "older")}
+                  aria-label={label + " (" + counts[key] + ")"}
+                  onClick={() => changeFilter(key)}
+                >
+                  {label}
+                  <span>{counts[key]}</span>
+                </button>
+              ))}
           </div>
           <select
             className="queue-mobile-filter"
@@ -236,16 +236,42 @@ export default function ProjectList(props: ProjectListProps) {
             </button>
           </div>
         )}
+        {statusFilter === "daily" && (
+          <p className="queue-hint">
+            Open work includes undated orders and failed runs. Pending reviews over 30 days past due appear in{" "}
+            <button type="button" onClick={() => changeFilter("older")}>
+              Older review ({counts.older})
+            </button>
+            .
+          </p>
+        )}
+        {statusFilter === "older" && (
+          <p className="queue-hint">
+            Pending reviews and legacy approvals more than 30 days overdue.{" "}
+            <button type="button" onClick={() => changeFilter("historical")}>
+              Past approvals only ({counts.historical})
+            </button>
+          </p>
+        )}
         {statusFilter === "historical" && (
           <p className="queue-hint">
             Legacy approvals over 30 days past due. Check the original folder and delivery records before
-            starting new work.
+            starting new work.{" "}
+            <button type="button" onClick={() => changeFilter("older")}>
+              All older reviews
+            </button>
           </p>
         )}
         {!rows.length ? (
           <div className="queue-empty">
             <Inbox size={29} />
-            <strong>{projects.length ? "No projects match these filters" : "No projects yet"}</strong>
+            <strong>
+              {!projects.length
+                ? "No projects yet"
+                : statusFilter === "daily" && !searchQuery
+                  ? "No current work"
+                  : "No projects match these filters"}
+            </strong>
             {projects.length ? (
               <button
                 onClick={() => {
@@ -277,7 +303,7 @@ export default function ProjectList(props: ProjectListProps) {
                   : p.contactName || p.email;
               const template = getTemplateName(p.stateTemplateId || p.stateTemplateName);
               const state = p.state || template;
-              const location = [p.city, state].filter(Boolean).join(", ");
+              const location = [p.city, state].filter(Boolean).join(", ") || p.projectAddress;
               const today = due && due.toDateString() === now.toDateString();
               const date = !due
                 ? formatDueDate(p.dueDate)
@@ -304,7 +330,7 @@ export default function ProjectList(props: ProjectListProps) {
                     <OrderOptions project={p} />
                   </span>
                   <span className="queue-location" title={p.projectAddress || location}>
-                    {p.city || state || "Unknown"}
+                    {p.city || state || location || "Unknown"}
                     {p.city && state && <small>{state}</small>}
                     {template && state !== template && <small>Template · {template}</small>}
                   </span>

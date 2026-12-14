@@ -23,7 +23,9 @@ export function receiptLink(receipt: GenerationOutput | undefined, fallback?: st
 }
 
 export function orderFiles(project: Project) {
-  const targets = [...getDocumentsForTemplate(project.stateTemplateId || project.stateTemplateName), "Job Order PDF"];
+  // Some templates already list the universal Job Order PDF as "Job Order".
+  const template = getDocumentsForTemplate(project.stateTemplateId || project.stateTemplateName);
+  const targets = [...template.filter(name => name !== "Job Order"), "Job Order PDF"];
   const keys: Record<string, string> = Object.fromEntries(targets.map(name => [name, fileKey(name)]));
   const outputs = project.generation?.outputs ?? {};
   const current = project.generationState === "current";

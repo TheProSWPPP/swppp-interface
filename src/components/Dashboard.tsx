@@ -2,7 +2,7 @@ import type { LeaveOrder } from "../orderNavigation";
 import type {ProjectSaver} from '../projectPersistence';
 import { useState, useEffect, useRef } from "react";
 import type { Project } from "../data";
-import { DOCUMENT_PAGE_SIZE, type DocumentGroup, type QueueSort } from "../documentQueue";
+import { DOCUMENT_PAGE_SIZE, type QueueFilter, type QueueSort } from "../documentQueue";
 import ProjectList from "./ProjectList";
 import ProjectDetail from "./ProjectDetail";
 import { AlertCircle, RotateCcw } from "lucide-react";
@@ -37,12 +37,12 @@ export default function Dashboard({
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilterState] = useState<"all" | "historical" | DocumentGroup>("all");
+  const [statusFilter, setStatusFilterState] = useState<QueueFilter>("daily");
   const [sort, setSort] = useState<QueueSort>("due");
   const [shown, setShown] = useState(DOCUMENT_PAGE_SIZE);
   const queueScrollY = useRef<number | null>(null);
 
-  const setStatusFilter = (value: "all" | "historical" | DocumentGroup) => {
+  const setStatusFilter = (value: QueueFilter) => {
     setStatusFilterState(value);
     setShown(DOCUMENT_PAGE_SIZE);
   };

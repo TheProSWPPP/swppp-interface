@@ -1,3 +1,4 @@
+import OrderReadiness from "./OrderReadiness";
 import { documentValue } from "../../lib/documentValues.js";
 import type { LeaveOrder } from "../orderNavigation";
 import { DropboxRows, FolderMessage, JobShortcut, type FolderState } from "./OrderDropboxFiles";
@@ -741,7 +742,7 @@ export default function ProjectDetail({
               )}
           <div className="order-context">
             <span>{project.companyName && !/^n\/?a$/i.test(project.companyName.trim()) ? project.companyName : project.contactName || project.email}</span>
-            {(project.stateTemplateId || project.stateTemplateName) && <span><FileCode size={14}/>{getTemplateName(project.stateTemplateId || project.stateTemplateName)}</span>}
+            {(project.stateTemplateId || project.stateTemplateName) && <span><FileCode size={14}/>{getTemplateName(project.stateTemplateId || project.stateTemplateName) || project.state || "Template unknown"}</span>}
             <span><Calendar size={14}/>Due {formatDueDate(project.dueDate, true)}</span>
                   {isOrderOptionSelected(project["24hrTurnaround"]) && (
                     <span
@@ -1643,6 +1644,10 @@ export default function ProjectDetail({
             <h4 id="order-documents-heading" className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
               <FileText className="h-4 w-4" /> Documents
             </h4>
+            <OrderReadiness project={formData} review={review} files={dropboxFiles} folder={folderState}
+              pending={saveError ? "Resolve the save error before continuing." :
+                isSaving ? "Saving changes…" : hasUnsavedChanges ? "Edits have not been saved yet." :
+                isAnalyzing || isRetriggering || isGenerating ? approveHint : null} />
             <div className="order-files space-y-2">
               <p className="text-sm font-semibold text-slate-800">
                 {dropboxFiles.length > 0
