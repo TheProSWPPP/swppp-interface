@@ -1,18 +1,36 @@
+import { projectQueue } from "../documentQueue";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Project, ProjectStatus } from "../data";
 import ProjectList from "./ProjectList";
 
-const make = (i: number, status: ProjectStatus): Project => ({
-  id: `p${i}`, projectName: `Project ${i}`, email: `buyer${i}@example.invalid`, status,
-  dateReceived: "2026-10-01", dueDate: "2026-10-29 10:29:00", specialRequirements: "", latitude: "", longitude: "",
-  soilData: "", endangeredSpecies: "", waterway: "", landDisturbanceArea: 0,
-} as Project);
+const make = (i: number, status: ProjectStatus): Project =>
+  ({
+    id: `p${i}`,
+    projectName: `Project ${i}`,
+    email: `buyer${i}@example.invalid`,
+    status,
+    dateReceived: "2026-10-01",
+    dueDate: "2026-10-29 10:29:00",
+    specialRequirements: "",
+    latitude: "",
+    longitude: "",
+    soilData: "",
+    endangeredSpecies: "",
+    waterway: "",
+    landDisturbanceArea: 0,
+  }) as Project;
 
-const render = (projects: Project[]) => renderToStaticMarkup(createElement(ProjectList, {
-  projects, onSelectProject: () => {}, onDeleteProject: () => {}, onBulkDeleteProjects: () => {},
-}));
+const render = (projects: Project[]) =>
+  renderToStaticMarkup(
+    createElement(ProjectList, {
+      projects,
+      onSelectProject: () => {},
+      onDeleteProject: () => {},
+      onBulkDeleteProjects: () => {},
+    }),
+  );
 
 describe("ProjectList", () => {
   const projects = [
@@ -21,17 +39,17 @@ describe("ProjectList", () => {
     make(200, "Pending Review"),
   ];
 
-  it("tile counts include every listed status", () => {
+  it("filter counts include every listed status", () => {
     const html = render(projects);
-    expect(html).toMatch(/Generated \/ ready<\/p><p[^>]*>30</);
-    expect(html).toMatch(/Being prepared<\/p><p[^>]*>4</);
-    expect(html).toMatch(/Needs review<\/p><p[^>]*>1</);
-    expect(html).toMatch(/New requests<\/p><p[^>]*>0</);
+    expect(html).toContain('aria-label="Generated / ready (30)"');
+    expect(html).toContain('aria-label="Being prepared (4)"');
+    expect(html).toContain('aria-label="Needs review (1)"');
+    expect(html).toContain('aria-label="New requests (0)"');
   });
 
   it("renders one page of projects with a plain show-more control", () => {
     const html = render(projects);
-    expect(html.match(/<h4/g)?.length).toBe(25);
+    expect(html.match(/data-project-id=/g)?.length).toBe(25);
     expect(html).toContain("Showing 25 of 35 projects");
     expect(html).toContain("Show 10 more");
     expect(html).toContain("Due Oct 29, 2026, 10:29 AM");
@@ -41,14 +59,67 @@ describe("ProjectList", () => {
     expect(render(projects.slice(0, 5))).not.toContain("more</button>");
   });
 
-  it("shows generated orders and distinct failed attempts under matching tile and filter labels", () => {
-    const html = render([make(1, "Generated"), make(2, "Generation Incomplete"), make(3, "Generation Failed"), make(4, "Pending Review")]);
-    expect(html).toMatch(/Generated \/ ready<\/p><p[^>]*>1</);
-    expect(html).toMatch(/Needs review<\/p><p[^>]*>3</);
+  it("shows generated orders and distinct failed attempts under matching tab and filter labels", () => {
+    const html = render([
+      make(1, "Generated"),
+      make(2, "Generation Incomplete"),
+      make(3, "Generation Failed"),
+      make(4, "Pending Review"),
+    ]);
+    expect(html).toContain('aria-label="Generated / ready (1)"');
+    expect(html).toContain('aria-label="Needs review (3)"');
     expect(html).toContain('<option value="ready">Generated / ready (1)</option>');
     expect(html).toContain('<option value="review">Needs review (3)</option>');
-    expect(html).toContain('>Generation Incomplete</span>');
-    expect(html).toContain('>Generation Failed</span>');
-    expect(html).toContain('>Pending review</span>');
+    expect(html).toContain(">Generation Incomplete</span>");
+    expect(html).toContain(">Generation Failed</span>");
+    expect(html).toContain(">Pending review</span>");
+  });
+});
+
+describe("queue sorting and search", () => {
+  const today = new Date(2026, 11, 14, 12);
+  const rows = [
+    {
+      ...make(1, "Pending Review"),
+      dueDate: "2026-10-10",
+      companyName: "Example Company",
+      city: "Lexington",
+      state: "Kentucky",
+    },
+    { ...make(2, "Ready"), dueDate: "2026-12-15 09:00:00", dateReceived: "12/13/26" },
+    { ...make(3, "New"), dueDate: "2026-12-14 08:00:00", dateReceived: "12/14/26" },
+    { ...make(4, "Approved for Generation"), dueDate: "2026-10-15", generationState: "legacy" as const },
+    { ...make(5, "Generated"), dueDate: "unknown" },
+  ];
+  it("keeps earlier work today visible, then upcoming, recent history and unreadable deadlines", () => {
+    const input = structuredClone(rows);
+    expect(projectQueue(rows, "", "all", "due", today).rows.map((r) => r.project.id)).toEqual([
+      "p3",
+      "p2",
+      "p4",
+      "p1",
+      "p5",
+    ]);
+    expect(rows).toEqual(input);
+  });
+  it("orders newest and alphabetical independently, preserving arrival order for ties", () => {
+    expect(projectQueue(rows, "", "all", "newest", today).rows.map((r) => r.project.id)).toEqual([
+      "p3",
+      "p2",
+      "p1",
+      "p4",
+      "p5",
+    ]);
+    expect(projectQueue([...rows].reverse(), "", "all", "name", today).rows.map((r) => r.project.id)).toEqual(
+      ["p1", "p2", "p3", "p4", "p5"],
+    );
+  });
+  it("counts search matches before status filtering, and keeps past approvals within review", () => {
+    const filtered = projectQueue(rows, "ky LEXINGTON example", "review", "due", today);
+    expect(filtered.counts).toEqual({ all: 1, historical: 0, new: 0, review: 1, ready: 0, progress: 0 });
+    expect(filtered.rows[0].project.id).toBe("p1");
+    const history = projectQueue(rows, "buyer", "historical", "due", today);
+    expect(history.counts).toEqual({ all: 5, historical: 1, new: 1, review: 2, ready: 2, progress: 0 });
+    expect(history.rows.map((r) => r.project.id)).toEqual(["p4"]);
   });
 });

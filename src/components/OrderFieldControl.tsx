@@ -4,7 +4,6 @@ import { parseCoordinate } from "../utils";
 import { formatDay } from "../documentQueue";
 
 type Props = {
-  newVersion: boolean;
   id: string;
   value: string | number;
   multiline?: boolean;
@@ -21,9 +20,9 @@ type Props = {
   "aria-label"?: string;
 };
 
-export default function OrderFieldControl({ newVersion, multiline, rawDate, type, rows, ...control }: Props) {
+export default function OrderFieldControl({ multiline, rawDate, type, rows, ...control }: Props) {
   const [expanded, setExpanded] = useState(false);
-  if (newVersion && (control.disabled || control.readOnly)) {
+  if (control.disabled || control.readOnly) {
     const value = type === "date" && control.value
       ? formatDay(String(control.value))
       : String(control.value ?? "").trim() || rawDate || "";

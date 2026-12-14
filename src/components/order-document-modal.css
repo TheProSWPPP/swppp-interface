@@ -26,3 +26,38 @@
   .order-pdf .pdf-window { overflow: auto; }
   .order-pdf .pdf-panes:has(> :nth-child(2)) { min-height: 560px; grid-template-rows: 200px 360px; }
 }
+
+.order-pdf .pdf-window { color:#112f43; font-family:'Open Sans',Arial,sans-serif; }
+.order-pdf .pdf-toolbar button[hidden] { display:none; }
+.order-pdf .pdf-toolbar button { border-color:transparent; color:#135e93; }
+.order-pdf .pdf-toolbar span { font-size:13px; }
+.order-pdf .pdf-scroll { background:#edf2f7; }
+.order-pdf .pdf-tabs { display:flex; align-items:center; gap:23px; }
+.order-pdf .pdf-tabs button {
+  position:relative; font-size:13px; font-weight:650; color:#516980;
+  border-bottom:3px solid transparent;
+}
+.order-pdf .pdf-tabs button[aria-pressed=true] { border-color:#135e93; color:#135e93; }
+.order-pdf .pdf-fields>div { padding:14px 0; border:0; border-bottom:1px solid #e1e8ef; box-shadow:none; border-radius:0; background:#fff; }
+.order-pdf .pdf-fields label[for] { font-size:14px; color:#112f43; }
+.order-pdf .pdf-fields :is(input[type=text],textarea) { min-height:44px; font-size:14px; padding:10px; border-radius:8px; border-color:#c5d5e3; }
+.order-pdf .pdf-fields :is(input[type=text],textarea):focus { border-color:#135e93; }
+.order-pdf .pdf-fields p,.order-pdf .pdf-footer p { font-size:12px; }
+.order-pdf .pdf-fields>div:first-child { padding-top:5px; }
+.order-pdf .pdf-fields input[type=checkbox],.order-pdf .pdf-footer input[type=checkbox] { width:16px; height:16px; accent-color:#135e93; }
+.order-pdf .pdf-footer { background:#f8fafc; }
+@media(min-width:1024px) {
+  .order-pdf .pdf-tabs { min-height:44px; }
+  .order-pdf .pdf-panes > :nth-child(2) > :first-child { padding:8px 20px; }
+  .order-pdf .pdf-fields { padding:16px 20px; }
+}
+@media(max-width:1023px) {
+  .order-pdf .pdf-fields :is(input[type=text],textarea) { font-size:16px; }
+  .order-pdf .pdf-fields>div { padding-bottom:7px; }
+}
+@media(max-width:400px) {
+  .order-pdf .pdf-window > :first-child > :last-child { min-width:0; }
+  .order-pdf .pdf-window > :first-child a svg { display:none; }
+  .order-pdf .pdf-window > :first-child :is(a,button) { justify-content:center; text-align:center; }
+  .order-pdf .pdf-scroll [data-pdf-field]:not(:focus) { font-size:8px; }
+}
