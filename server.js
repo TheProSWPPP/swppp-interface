@@ -1,3 +1,4 @@
+import { ensureCivilReviews } from "./lib/civilReviewStorage.js";
 import { registerCivilReview } from "./lib/civilReview.js";
 import {generationPayload} from './lib/documentValues.js';
 import {ensureContactLookups,registerImportContactLookup,lookupMessages} from './lib/importContactLookup.js';
@@ -1330,6 +1331,9 @@ async function initDB() {
 }
 
 await initDB();
+if (process.env.DATABASE_URL && process.env.CIVIL_REVIEW_ENABLED === "true") {
+  await ensureCivilReviews(pool);
+}
 configureCrmWriteProtection({pool,companyId:process.env.SDR_CRM_COMPANY_ID});
 
 // Runtime telemetry is opt-in until the reporting migration has been applied.
@@ -5603,10 +5607,9 @@ app.post("/api/projects", async (req, res) => {
 
   try {
     await pool.query(
-      "INSERT INTO projects (id, name, status, data) VALUES ($1, $2, $3, $4)",
+      civilReview?.insertSql ?? "INSERT INTO projects (id, name, status, data) VALUES ($1, $2, $3, $4)",
       [newProject.id, newProject.projectName, newProject.status, newProject]
     );
-    await civilReview?.enroll(newProject);
     res.status(201).json(newProject);
   } catch (err) {
     res.status(500).json({ error: err.message });

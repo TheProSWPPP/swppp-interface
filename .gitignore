@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Civil review runtime dependencies
+/tools/civil-review/vendor/
+/tools/civil-review/__pycache__/
