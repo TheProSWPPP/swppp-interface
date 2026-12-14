@@ -14,6 +14,7 @@ export interface PdfAcroField {
   name: string;
   label: string;
   value: string;
+  reviewTextRemoved?: boolean;
   multiline: boolean;
   readOnly: boolean;
   richText: boolean;
@@ -91,7 +92,7 @@ export async function inspectProjectDocument(
 }
 
 export function projectDocumentPageUrl(projectId: string, fileName: string, page: number, rev: string): string {
-  const qs = new URLSearchParams({ file: fileName, page: String(page), rev });
+  const qs = new URLSearchParams({ file: fileName, page: String(page), rev, preview: "2" });
   return `/api/projects/${encodeURIComponent(projectId)}/documents/page?${qs.toString()}`;
 }
 
