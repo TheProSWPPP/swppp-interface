@@ -67,7 +67,7 @@ import {
 import { cn } from "../utils";
 import { inboxCoverageSummary } from "./sdr/inboxReadStatus";
 import { displayTitle } from "../lib/displayText";
-import { autoSendQueueNote, softBatchCategory } from "./sdr/queueNotes";
+import { autoSendQueueNote, bulkEligible, enrollmentNote, isHeld } from "./sdr/queueNotes";
 import { mailboxStatus, healthScoreText } from "./sdr/mailboxDisplay";
 import { failureSupersededByLaterEmail } from "./sdr/leadBadges";
 
@@ -574,7 +574,7 @@ function NotificationBell({
 function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void }) {
   const [lane, setLane] = useState<OutreachLane>(() => getLane());
   const [tab, setTab] = useState<SdrTab>("dashboard");
-  const [queueInitialFilter,setQueueInitialFilter]=useState<"open"|"failed">("open");
+  const [queueInitialFilter,setQueueInitialFilter]=useState<"open"|"failed"|"held">("open");
   const [leadsPreset, setLeadsPreset] = useState<"default" | "fresh" | "bad">("default");
   const [recentRepliesContext, setRecentRepliesContext] = useState<ReplyContext | null>(null);
   const [nurtureTab, setNurtureTab] = useState<NurtureTab>("campaigns");
@@ -791,7 +791,7 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
           {tab === "queue" && <QueueView key={queueInitialFilter} initialFilter={queueInitialFilter} user={user} mailboxById={mailboxById} pushToast={push} />}
           {tab === "engaged" && <EngagedView pushToast={push} />}
           {tab === "inbox" && (recentRepliesContext ? <RecentRepliesInbox key={JSON.stringify(recentRepliesContext)} context={recentRepliesContext} onBack={() => { setRecentRepliesContext(null); setTab("dashboard"); }} onOpenThread={goInbox} onOpenProject={setDeepLeadId} /> : <InboxView user={user} pushToast={push} pending={pendingInbox} onConsumed={() => setPendingInbox(null)} onOpenLead={setDeepLeadId} />)}
-          {tab === "dashboard" && <Suspense fallback={<div className="py-12 text-center text-sm text-slate-500">Loading dashboard…</div>}><SdrDashboard user={user} onOpenReplies={(context) => { setRecentRepliesContext(context); setTab("inbox"); }} mailboxes={Object.values(mailboxById)} onNavigate={(target) => { setRecentRepliesContext(null); if(target === "queue-failed") {setQueueInitialFilter("failed");setTab("queue");} else if (target === "leads-bad") { setLeadsPreset("bad"); setTab("leads"); } else if (target === "leads-fresh") { setLeadsPreset("fresh"); setTab("leads"); } else if (["leads", "queue", "inbox", "mailboxes", "templates"].includes(target)) {if(target === "queue") setQueueInitialFilter("open"); if(target === "leads") setLeadsPreset("default"); setTab(target as SdrTab);} }} /></Suspense>}
+          {tab === "dashboard" && <Suspense fallback={<div className="py-12 text-center text-sm text-slate-500">Loading dashboard…</div>}><SdrDashboard user={user} onOpenReplies={(context) => { setRecentRepliesContext(context); setTab("inbox"); }} mailboxes={Object.values(mailboxById)} onNavigate={(target) => { setRecentRepliesContext(null); if(target === "queue-held") {setQueueInitialFilter("held");setTab("queue");} else if(target === "queue-failed") {setQueueInitialFilter("failed");setTab("queue");} else if (target === "leads-bad") { setLeadsPreset("bad"); setTab("leads"); } else if (target === "leads-fresh") { setLeadsPreset("fresh"); setTab("leads"); } else if (["leads", "queue", "inbox", "mailboxes", "templates"].includes(target)) {if(target === "queue") setQueueInitialFilter("open"); if(target === "leads") setLeadsPreset("default"); setTab(target as SdrTab);} }} /></Suspense>}
           {tab === "mailboxes" && <MailboxesView user={user} />}
           {(tab === "templates" || tab === "sequences") && <MessagingView user={user} pushToast={push} />}
           {tab === "permits" && <PermitsTab pushToast={(m, k) => push(k ?? "success", m)} />}
@@ -2354,7 +2354,7 @@ function QueueView({
   user: SdrUser;
   mailboxById: Record<string, SdrMailbox>;
   pushToast: (kind: "success" | "error", text: string) => void;
-  initialFilter?: "open" | "failed";
+  initialFilter?: "open" | "failed" | "held";
 }) {
   const readEpoch=useRef(0);
   const invalidatePendingReads=useCallback(()=>{readEpoch.current++;},[]);
@@ -2367,7 +2367,7 @@ function QueueView({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkProgress, setBulkProgress] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<"open" | "all" | "failed">(initialFilter);
+  const [statusFilter, setStatusFilter] = useState<"open" | "all" | "failed" | "held">(initialFilter);
   const [queueSettings, setQueueSettings] = useState<SdrSettings | null>(null);
   useEffect(() => { sdrApi.getSettings().then((d) => setQueueSettings(d.settings)).catch(() => {}); }, []);
 
@@ -2384,7 +2384,7 @@ function QueueView({
       setError((e as Error).message);
     }
     // Apollo "scheduled but not yet sent" queue — best-effort, never blocks the drafts view.
-    if(statusFilter !== "failed") sdrApi.getOutbox().then((o) => {if(epoch===readEpoch.current) setScheduled(o.scheduled);}).catch(() => {});
+    if(statusFilter !== "failed" && statusFilter !== "held") sdrApi.getOutbox().then((o) => {if(epoch===readEpoch.current) setScheduled(o.scheduled);}).catch(() => {});
   }, [statusFilter]);
 
   // Initial load + poll + refresh when the tab regains focus
@@ -2402,6 +2402,7 @@ function QueueView({
 
   const filtered = useMemo(() => {
     if (!drafts) return [];
+    if(statusFilter === "held") return drafts.filter(isHeld);
     if(statusFilter === "failed") return drafts.filter(d => d.status === "failed");
     if (statusFilter === "open") {
       return drafts.filter((d) => ["pending", "approved", "edited"].includes(d.status));
@@ -2410,12 +2411,12 @@ function QueueView({
   }, [drafts, statusFilter]);
 
   const counts = useMemo(() => {
-    const c = { open: 0, pending: 0, sent: 0, failed: 0 };
+    const c = { open: 0, pending: 0, held: 0, automatic: 0 };
     for (const d of drafts || []) {
       if (["pending", "approved", "edited"].includes(d.status)) c.open++;
-      if (d.status === "pending") c.pending++;
-      if (d.status === "sent") c.sent++;
-      if (d.status === "failed") c.failed++;
+      if (isHeld(d)) c.held++;
+      else if (d.status === "pending" && d.enrollment_status) c.automatic++;
+      else if (d.status === "pending") c.pending++;
     }
     return c;
   }, [drafts]);
@@ -2537,7 +2538,7 @@ function QueueView({
   }
 
   const openSelectable = useMemo(
-    () => filtered.filter((d) => ["pending", "approved", "edited"].includes(d.status)),
+    () => filtered.filter(bulkEligible),
     [filtered],
   );
   const selectedDrafts = useMemo(
@@ -2601,15 +2602,15 @@ function QueueView({
 
   return (
     <div>
-      <SuiteBanner className="mb-5" title={statusFilter === "failed" ? "Recent failed drafts" : "Outreach queue"}>
-        Counts for the loaded {statusFilter === "failed" ? "failed-draft" : statusFilter === "open" ? "open-draft" : "recent-draft"} view. {statusFilter === "all" ? "Latest 200 drafts; older history is not shown." : hasMore ? "Showing the latest 250 matching drafts. More matching drafts exist." : ""}
+      <SuiteBanner className="mb-5" title={statusFilter === "held" ? "Held for review" : statusFilter === "failed" ? "Recent failed drafts" : "Outreach queue"}>
+        Counts for the loaded {statusFilter === "failed" ? "failed-draft" : statusFilter === "open" ? "open-draft" : statusFilter === "held" ? "held-draft" : "recent-draft"} view. {statusFilter === "all" ? "Latest 200 drafts; older history is not shown." : hasMore ? "Showing the latest 250 matching drafts. More matching drafts exist." : ""}
       </SuiteBanner>
       {drafts && statusFilter !== "failed" && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
           <StatTile label="Open" value={counts.open} icon={<Inbox className="h-4 w-4" />} tone="indigo" />
           <StatTile label="Awaiting review" value={counts.pending} icon={<ListChecks className="h-4 w-4" />} tone="slate" />
-          <StatTile label="Enrolled drafts" value={counts.sent} icon={<Send className="h-4 w-4" />} tone="emerald" />
-          <StatTile label="Failed" value={counts.failed} icon={<XCircle className="h-4 w-4" />} tone="rose" />
+          <StatTile label="Automatic checks" value={counts.automatic} icon={<Send className="h-4 w-4" />} tone="emerald" />
+          <StatTile label="Held for review" value={counts.held} icon={<XCircle className="h-4 w-4" />} tone="rose" />
         </div>
       )}
       {drafts && statusFilter !== "failed" && autoSendQueueNote(queueSettings, counts.pending) && (
@@ -2619,7 +2620,7 @@ function QueueView({
       {drafts && statusFilter === "failed" && <p className="mb-4 inline-flex rounded-lg bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-800">{drafts.length} matching failed drafts</p>}
 
       {/* Scheduled to send — enrolled in Apollo, waiting on the sending schedule / daily cap. */}
-      {statusFilter !== "failed" && scheduled.length > 0 && (
+      {statusFilter !== "failed" && statusFilter !== "held" && scheduled.length > 0 && (
         <div className="mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
             <Clock className="h-4 w-4 text-amber-500" />
@@ -2666,6 +2667,7 @@ function QueueView({
           >
             Open
           </button>
+          <button type="button" onClick={()=>setStatusFilter("held")} className={cn("min-h-11 rounded-xl px-3 py-1.5 text-sm font-semibold",statusFilter === "held" ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-600 hover:bg-slate-200")}>Held for review</button>
           <button type="button" onClick={()=>setStatusFilter("failed")} className={cn("min-h-11 rounded-xl px-3 py-1.5 text-sm font-semibold",statusFilter === "failed" ? "bg-rose-100 text-rose-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200")}>Recent failures</button>
           <button
             onClick={() => setStatusFilter("all")}
@@ -2702,8 +2704,7 @@ function QueueView({
           <Inbox className="h-8 w-8 text-slate-300 mx-auto mb-3" />
           <div className="text-sm font-semibold text-slate-700">No drafts to review</div>
           <p className="text-xs text-slate-500 mt-1">
-            Drafts appear here for approval when auto-outreach runs in queue mode, or when you queue one from a lead.
-            In send mode it enrolls leads directly, so there's nothing to review.
+            No drafts match this view.
           </p>
         </div>
       )}
@@ -2717,7 +2718,7 @@ function QueueView({
               onChange={(e) => setSelectedIds(e.target.checked ? new Set(openSelectable.map((d) => d.id)) : new Set())}
               disabled={!!bulkProgress}
             />
-            {selectedDrafts.length > 0 ? `${selectedDrafts.length} selected` : `Select all open (${openSelectable.length})`}
+            {selectedDrafts.length > 0 ? `${selectedDrafts.length} selected` : `Select eligible drafts (${openSelectable.length})`}
           </label>
           {selectedDrafts.length > 0 && (
             <>
@@ -2762,8 +2763,8 @@ function QueueView({
             expanded={expandedId === d.id}
             onToggle={() => setExpandedId(expandedId === d.id ? null : d.id)}
             busy={busyId === d.id || !!bulkProgress}
-            selected={["pending", "approved", "edited"].includes(d.status) ? selectedIds.has(d.id) : undefined}
-            onSelect={["pending", "approved", "edited"].includes(d.status) ? () => toggleSelect(d.id) : undefined}
+            selected={bulkEligible(d) ? selectedIds.has(d.id) : undefined}
+            onSelect={bulkEligible(d) ? () => toggleSelect(d.id) : undefined}
             onApprove={onApprove}
             onReject={onReject}
             onSaveEdit={onSaveEdit}
@@ -2860,7 +2861,7 @@ export function DraftRow({
           {draft.trigger_type}
         </span>
         <span className={cn("text-xs font-semibold px-2 py-0.5 rounded-full", STATUS_COLORS[draft.status])}>
-          {draft.status === 'sent' ? 'enrolled' : draft.status}
+          {isHeld(draft) ? 'held' : draft.status === 'sent' ? 'enrolled' : draft.status}
         </span>
         <OutreachBadge status={draft.outreach_status} days={draft.days_since_outgoing} />
         <div className="flex-1 min-w-0">
@@ -2932,14 +2933,9 @@ export function DraftRow({
             <div>
               Sender: <span className="font-mono">{mailbox?.email || draft.assigned_mailbox_id || "(none)"}</span>
             </div>
-            {draft.enrollment_status && draft.enrollment_status !== 'accepted' && softBatchCategory(draft.enrollment_category) && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
-              <strong>Waiting for batch</strong>
-              <div>Uncertain address. Automatic sending waits until its small batch of uncertain addresses settles{draft.enrollment_status==='exhausted'?', and it has stopped retrying':''}. You can still send it yourself.</div>
-              <div>{draft.enrollment_attempts||0} automatic attempt(s){draft.enrollment_next_retry_at&&draft.enrollment_status==='pending'?` · Next check: ${new Date(draft.enrollment_next_retry_at).toLocaleString('en-US',{timeZone:'America/Chicago'})} CT`:''}</div>
-            </div>}
-            {draft.enrollment_status && draft.enrollment_status !== 'accepted' && !softBatchCategory(draft.enrollment_category) && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+            {draft.enrollment_status && draft.enrollment_status !== 'accepted' && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
               <strong>{draft.enrollment_status==='pending'?'Waiting for a safe retry':draft.enrollment_status==='running'?'Checking enrollment':draft.enrollment_status==='exhausted'?'Retry limit reached':'Needs review before sending'}</strong>
-              <div>{draft.enrollment_category==='capacity'?'Sender’s daily limit reached':draft.enrollment_category==='crm_unverified'?'Pipedrive lead could not be verified':draft.enrollment_category==='enrollment_uncertain'?'The previous sending result is unconfirmed':draft.enrollment_category==='contact_changed'?'The project contact changed':draft.enrollment_category==='draft_stale'?'Draft context changed or was edited':draft.enrollment_category?.replaceAll('_',' ')}</div>
+              <div>{enrollmentNote(draft.enrollment_category)}</div>
               <div>{draft.enrollment_attempts||0} attempt(s){draft.enrollment_first_attempt_at?` · First attempt ${new Date(draft.enrollment_first_attempt_at).toLocaleDateString('en-US',{timeZone:'America/Chicago'})}`:''}</div>
               {draft.enrollment_next_retry_at&&<div>Next check: {new Date(draft.enrollment_next_retry_at).toLocaleString('en-US',{timeZone:'America/Chicago'})} CT</div>}
             </div>}

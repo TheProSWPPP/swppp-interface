@@ -710,7 +710,7 @@ export const sdrApi = {
       }[];
     }>("/api/sdr/outbox"),
 
-  listWorkDrafts: (view: 'open' | 'failed') => sdrFetch<{drafts:SdrDraft[];hasMore:boolean}>(`/api/sdr/operations/drafts?view=${view}`),
+  listWorkDrafts: (view: 'open' | 'failed' | 'held') => sdrFetch<{drafts:SdrDraft[];hasMore:boolean}>(`/api/sdr/operations/drafts?view=${view}`),
   listDrafts: (status?: SdrDraftStatus) => {
     const q = status ? `?status=${status}` : "";
     return sdrFetch<{ drafts: SdrDraft[] }>(`/api/sdr/drafts${q}`);

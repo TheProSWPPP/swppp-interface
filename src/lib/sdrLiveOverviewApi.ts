@@ -21,7 +21,7 @@ export type LeadPoolHealth = {
 export type SdrLiveOverview = {
   collectedAt: string;
   preview: boolean;
-  queue: { pending: number; failed: number; ready: number; failedDays?: number };
+  queue: { pending: number; held?: number; automatic?: number; failed: number; ready: number; failedDays?: number };
   leads: { total: number; eligible?: number };
   leadPool?: LeadPoolHealth;
   senders: { active: number; total: number };

@@ -63,7 +63,7 @@ import {JOB_CHANGE_SKIP} from './lib/outreachHistory.js';
 import {reconcileStuckSends,raiseRefusedSendTask} from './lib/sdrSendReconcile.js';
 import {canonicalMailbox} from './lib/mailboxAliases.js';
 import {claimSoftEnrollment,softEnrollmentUsage} from './lib/softEnrollmentPacing.js';
-import {softGuardState,softEnrolledToday} from './lib/softVerdictGuard.js';
+import {requiresConfirmedAddress,softGuardState,softEnrolledToday} from './lib/softVerdictGuard.js';
 import * as emailVerify from "./lib/emailVerify.js";
 import { checkSdrAddress, checkSdrAddressInTransaction } from "./lib/sdrAddressVerification.js";
 import { sdrDraftVerifyEnabled, checkDraftEmail } from "./lib/sdrDraftVerify.js";
@@ -5086,7 +5086,11 @@ app.post("/api/sdr/drafts/:id/approve-and-send", async (req, res) => {
     // bounced at 8.3% against 3.4% for valid ones and got SWPPP - PB and LBA auto-paused by Apollo
     // (2026-09-16, 2026-10-10); an address with no verdict at all still waits for a rep.
     const adminSkipVerify = req.body?.skip_verify === true && req.sdrUser?.role === "admin" && !req.sdrUser?.machine;
-    if (emailVerify.verifyEnabled() && !adminSkipVerify) {
+    const verificationEnabled = emailVerify.verifyEnabled();
+    if (req.sdrUser?.machine === true && !verificationEnabled) {
+      return res.status(409).json({code:"email_unconfirmed", message:"Automatic enrollment requires email verification."});
+    }
+    if (verificationEnabled && !adminSkipVerify) {
       const adminForcing = req.body?.override === true && req.sdrUser?.role === "admin" && !req.sdrUser?.machine;
       const targetEmail = draft.contact_email_snapshot;
 
@@ -5116,13 +5120,16 @@ app.post("/api/sdr/drafts/:id/approve-and-send", async (req, res) => {
       // (lib/softVerdictGuard.js). Both refusals are retried later; a valid address is never held.
       verifiedSoft = req.sdrUser?.machine === true && verdict === "soft";
       if (verifiedSoft) {
+        if (requiresConfirmedAddress(draft)) {
+          return res.status(409).json({code:"soft_address_review", status:verdict, message:"This campaign requires a verified address. Check the recipient before continuing."});
+        }
         const soft = await softGuardState(pool, (await pool.query("SELECT * FROM sdr_settings WHERE id = 1")).rows[0]);
         const bouncing = soft.bouncing.get(String(draft.apollo_sequence_id));
         if (!soft.available || !soft.covered?.has(String(draft.apollo_sequence_id)) || bouncing) {
           return res.status(409).json({
             code: "soft_bounce_guard", status: verdict,
             message: bouncing
-              ? `Not sending automatically: ${targetEmail} is unconfirmed (${verdict}) and this sequence bounced ${(bouncing.rate * 100).toFixed(1)}% in the last 7 days. It is tried again when that drops below 4%.`
+              ? `Not sending automatically: ${targetEmail} is unconfirmed (${verdict}) and this sequence bounced ${(bouncing.rate * 100).toFixed(1)}% ${bouncing.cohort === 'uncertain_first_touch_30d' ? 'on unconfirmed first emails in the last 30 days' : 'in the last 7 days'}. It is tried again when that drops below 4%.`
               : `Not sending automatically: ${targetEmail} is unconfirmed (${verdict}) and the sequence bounce rate could not be read. It is tried again later.`,
           });
         }
@@ -5249,8 +5256,11 @@ app.post("/api/sdr/drafts/:id/approve-and-send", async (req, res) => {
         const safetyContext=await assertSendSafety(client,draft,{companyId:process.env.SDR_CRM_COMPANY_ID,actionKey:`draft:${draft.id}:${draft.revision}`,phase:'locked_preflight'});
         const contactDays=await readContactSendDaysAgo(client,{apolloContactId:String(apolloContactId),recipientEmail:draft.contact_email_snapshot});
         if(contactDays!==null&&contactDays<=await contactCooldownDays())throw draftConflict('contact_cooldown');
-        const reservation=await reserveEnrollment({pool:client,apollo:apolloClient,context:{...safetyContext,apolloContactId},draftRevision:current.revision,actionId:crypto.randomUUID(),enrollmentMode:'sdr_draft_v1'});
-        if (verifiedSoft) await claimSoftEnrollment(client,current);
+        const reservation=await reserveEnrollment({
+          pool:client, apollo:apolloClient, context:{...safetyContext,apolloContactId},
+          draftRevision:current.revision, actionId:crypto.randomUUID(), enrollmentMode:'sdr_draft_v1',
+          admitSoft:verifiedSoft ? () => claimSoftEnrollment(client,current) : undefined,
+        });
 
         // Carry the approved subject/body into Apollo contact custom fields.
         // The sequences' step-1 templates merge {{contact.swppp_draft_subject/body}},
