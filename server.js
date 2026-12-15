@@ -7,7 +7,7 @@ import {ensureImportReceipts,claimImportRow,completeImportRow,finalizeImportJob}
 import {fetchPublishedWordpressPosts} from './lib/wpPublishedInventory.js';
 import {stripGenerationMetadata,projectGenerationView,updateProject,mergeProjectPatch,mergePlanAnalysis,recordGenerationDispatchFailure,registerGenerationResultRoute,callbackSecretValid} from './lib/projectGenerationResults.js';
 import { projectListSummary } from './lib/projectListView.js';
-import { createDropboxBridgeClient, registerProjectDocumentRoutes } from './lib/projectDocuments.js';
+import { createDropboxBridgeClient, registerProjectDocumentRoutes, folderIdentitySchema, rememberGeneratedFolder } from './lib/projectDocuments.js';
 import {createApprovalObservationRecorder} from './lib/sdrApprovalObservations.js';
 import {registerApprovalObservationHealth} from './lib/sdrApprovalObservationHealth.js';
 import {registerSdrPreparationEvidenceRoutes} from './lib/sdrPreparationEvidenceRoutes.js';
@@ -641,6 +641,7 @@ async function initDB() {
       )
     `);
     console.log("Table 'projects' verified/created.");
+    await pool.query(folderIdentitySchema);
 
     await pool.query(`
       CREATE TABLE IF NOT EXISTS ai_content (
@@ -5657,6 +5658,12 @@ app.put("/api/projects/:id", async (req, res) => {
   }
   try {
     const { project: updatedData, trigger } = await updateProject(pool, id, req.body, { expectedValues: req.body.__expectedValues });
+    // A folder lookup must never retry, trigger or block document generation.
+    if (req.body.__expectedValues?.status === "Approved for Generation" &&
+        req.body.status === "Generated" && req.body.folderLink) {
+      rememberGeneratedFolder(pool, dropboxBridgeClient, updatedData).catch(() =>
+        console.warn("Could not record Dropbox folder identity for project", id));
+    }
     // Dispatch only after the atomic status transition commits.
     if (trigger) {
       const trelloMatch = typeof updatedData.trelloLink === "string"

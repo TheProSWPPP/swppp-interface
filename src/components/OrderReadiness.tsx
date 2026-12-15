@@ -83,7 +83,10 @@ export default function OrderReadiness({ project, review, files, folder, pending
                   </div>
                 </>
               ) : (
-                <p>{folder === "none" ? "No project folder linked." : "Folder contents unverified."}</p>
+                <p>{folder === "none" ? "No project folder linked." :
+                  folder === "missing" ? "Dropbox couldn’t find the project folder." :
+                  folder === "error" ? "Couldn’t load the Dropbox file list." :
+                  "Open Dropbox to check the files."}</p>
               )}
               {(delivery.issues.length > 0 || hardCopy) && (
                 <ul>

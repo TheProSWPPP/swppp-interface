@@ -147,10 +147,12 @@ describe("document readiness", () => {
   it("does not infer delivery from status, hides missing-file guesses while loading and flags hard copies", () => {
     const project = { ...generated, needHardCopy: "Yes" };
     const review = getOrderEnvironmentReview(project);
-    const render = (folder: "ready" | "loading" | "error") =>
+    const render = (folder: "ready" | "loading" | "error" | "missing") =>
       renderToStaticMarkup(createElement(OrderReadiness, { project, review, folder, files: [] }));
     expect(render("loading")).not.toContain("No matching PDF");
-    expect(render("error")).toContain("Folder contents unverified");
+    expect(render("error")).toContain("Couldn’t load the Dropbox file list");
+    expect(render("missing")).toContain("Dropbox couldn’t find the project folder");
+    expect(render("missing")).not.toContain("ready for review");
     expect(render("ready")).toContain("<b>Hard copy</b><span>Requested</span>");
     expect(render("ready")).not.toContain("Ready to deliver");
   });

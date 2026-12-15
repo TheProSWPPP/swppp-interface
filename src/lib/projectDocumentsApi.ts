@@ -62,15 +62,18 @@ export interface SavePdfResult {
   };
 }
 
+export class MissingDropboxFolder extends Error {}
+
 export async function listProjectDocuments(
   projectId: string,
   signal?: AbortSignal,
-): Promise<{ configured: boolean; folderPath?: string | null; files: ProjectDropboxFile[] }> {
+): Promise<{ configured: boolean; folderPath?: string | null; folderUrl?: string | null; files: ProjectDropboxFile[] }> {
   const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/documents`, {
     credentials: "include",
     signal,
   });
   const data = await res.json();
+  if (res.status === 404 && data.code === "folder_not_found") throw new MissingDropboxFolder();
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
 }

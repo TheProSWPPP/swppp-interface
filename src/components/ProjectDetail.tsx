@@ -12,7 +12,7 @@ import "./order-detail-navigation.css";
 import "./order-detail-sections.css";
 import OrderFieldControl, { OrderMapLink } from "./OrderFieldControl";
 import OrderDocumentModal from "./OrderDocumentModal";
-import { listProjectDocuments, type ProjectDropboxFile } from "../lib/projectDocumentsApi";
+import { listProjectDocuments, MissingDropboxFolder, type ProjectDropboxFile } from "../lib/projectDocumentsApi";
 import { focusOrderSection } from "../orderSectionFocus";
 import "./order-workspace.css";
 import { orderFiles } from "../orderFiles";
@@ -277,11 +277,16 @@ export default function ProjectDetail({
     (currentResults?.[documentKeys[name]] || (name === "Job Order PDF" && jobOrderFileLink)));
   const jobs = dropboxFiles.filter(file => file.documentKey === "job_order");
   const openJob = () => jobs.length === 1 ? setPreviewFileName(jobs[0].name) : focusOrderSection("order-documents");
-  const documentFolderLink = getAvailableDocumentLink(project.folderLink);
+  const savedFolderLink = getAvailableDocumentLink(project.folderLink);
+  const [resolvedFolder, setResolvedFolder] = useState<{ id: string; saved: string; url: string }>();
+  const documentFolderLink = folderState === "missing" || folderState === "loading" ? undefined :
+    resolvedFolder && resolvedFolder.id === project.id && resolvedFolder.saved === savedFolderLink
+      ? resolvedFolder.url : savedFolderLink;
 
   useEffect(() => {
     setDropboxFiles([]);
-    if (!documentFolderLink) {
+    setResolvedFolder(undefined);
+    if (!savedFolderLink) {
       setFolderState("none");
       return;
     }
@@ -290,12 +295,14 @@ export default function ProjectDetail({
     listProjectDocuments(project.id, controller.signal).then(result => {
       if (controller.signal.aborted) return;
       setFolderState(!result.configured ? "disabled" : !result.folderPath ? "unsupported" : "ready");
+      const url = getAvailableDocumentLink(result.folderUrl);
+      if (url) setResolvedFolder({ id: project.id, saved: savedFolderLink, url });
       setDropboxFiles(result.files || []);
-    }).catch(() => {
-      if (!controller.signal.aborted) setFolderState("error");
+    }).catch((error) => {
+      if (!controller.signal.aborted) setFolderState(error instanceof MissingDropboxFolder ? "missing" : "error");
     });
     return () => controller.abort();
-  }, [project.id, documentFolderLink, folderRetry]);
+  }, [project.id, savedFolderLink, folderRetry]);
   const review = getOrderEnvironmentReview(formData);
   const environmentalSaveHint = (field: keyof Project) =>
     newVersion && savedToast && savedEnvironmental.id === project.id && Object.hasOwn(savedEnvironmental, field) && savedEnvironmental[field] === formData[field]
@@ -1330,9 +1337,9 @@ export default function ProjectDetail({
               <p className="text-sm font-semibold text-slate-800">
                 {dropboxFiles.length > 0
                   ? `${dropboxFiles.length} PDF${dropboxFiles.length === 1 ? "" : "s"} in Dropbox folder`
-                  : folderState === "loading" || folderState === "error" ? "Dropbox files" : `${recordedFileCount} of ${documentTargets.length} file links recorded`}
+                  : folderState === "loading" || folderState === "error" || folderState === "missing" ? "Dropbox files" : `${recordedFileCount} of ${documentTargets.length} file links recorded`}
               </p>
-              {!dropboxFiles.length && <p className="text-xs leading-relaxed text-slate-600">
+              {!dropboxFiles.length && folderState !== "missing" && folderState !== "error" && <p className="text-xs leading-relaxed text-slate-600">
                 Project status and folder links do not confirm document contents or customer delivery.
               </p>}
               {project.generationState === "stale" && <p className="text-xs text-amber-800">Earlier inputs · results need a new review.</p>}
@@ -1590,7 +1597,7 @@ export default function ProjectDetail({
             <div className="space-y-4">
               {!isApproved && !isManual && (
                 <div className="space-y-3">
-                  {!getAvailableDocumentLink(formData.civilDrawingsLink) && !documentFolderLink && (
+                  {!getAvailableDocumentLink(formData.civilDrawingsLink) && !savedFolderLink && (
                     <p className="text-sm text-slate-600">No drawings or folder link is recorded. Obtain the civil plans separately before verifying them.</p>
                   )}
                   <label className="flex items-center p-3 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer hover:border-brand-300 transition-colors">
@@ -1604,7 +1611,7 @@ export default function ProjectDetail({
                       className="h-4 w-4 text-brand-600 rounded border-slate-300 focus:ring-brand-500"
                     />
                     <span className="ml-3 text-sm font-medium text-slate-700 leading-tight">
-                      {!documentFolderLink ? "I have obtained and verified the civil plans for this order" : "I verified the civil plans in Dropbox"}
+                      {!savedFolderLink ? "I have obtained and verified the civil plans for this order" : "I verified the civil plans in Dropbox"}
                     </span>
                   </label>
 
