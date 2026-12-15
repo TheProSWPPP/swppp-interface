@@ -57,7 +57,6 @@ import {
   Loader2,
   Calendar,
   AlertTriangle,
-  DollarSign,
   CreditCard,
   ClipboardList,
   ShieldCheck,
@@ -270,6 +269,7 @@ export default function ProjectDetail({
     project.status === "";
 
   const files = orderFiles(project);
+  const folderUnavailable = ["loading", "missing", "error", "restricted"].includes(folderState);
   const { targets: documentTargets, keys: documentKeys, count: recordedFileCount, jobLink: jobOrderFileLink } = files;
   const currentResults = project.generationState === "current" ? project.generation?.outputs : undefined;
   const folderKeys = new Set(dropboxFiles.map(file => file.documentKey));
@@ -399,23 +399,6 @@ export default function ProjectDetail({
     });
   };
 
-  const toggleBMP = (bmp: string) => {
-    const current = formData.bestManagementPractices || [];
-    const updated = current.includes(bmp)
-      ? current.filter((b) => b !== bmp)
-      : [...current, bmp];
-    handleChange("bestManagementPractices", updated);
-  };
-
-  const bmps = [
-    "Stabilized Construction Entrance",
-    "Silt Fence",
-    "Inlet Protection Barriers",
-    "Hay Bales",
-    "Filter Mats",
-    "Gabions",
-  ];
-
   const handleApprove = async () => {
     if (conflictProject || !await flushPendingSave()) return;
     const live = currentForm.current;
@@ -466,7 +449,7 @@ export default function ProjectDetail({
   };
 
   const handleDelete = () => {
-    if (confirm("Are you sure you want to delete this project?")) {
+    if (confirm("Archive this project? You can restore it from Tools → Archive for 30 days. After that it is permanently deleted.")) {
       onDelete();
     }
   };
@@ -1334,12 +1317,12 @@ export default function ProjectDetail({
                 isSaving ? "Saving changes…" : hasUnsavedChanges ? "Edits have not been saved yet." :
                 isAnalyzing || isRetriggering || isGenerating ? approveHint : null} />
             <div className="order-files space-y-2">
-              <p className="text-sm font-semibold text-slate-800">
+              {(!folderUnavailable || folderState === "restricted") && <p className="text-sm font-semibold text-slate-800">
                 {folderState === "restricted" ? "Verified Job Order" : dropboxFiles.length > 0
                   ? `${dropboxFiles.length} PDF${dropboxFiles.length === 1 ? "" : "s"} in Dropbox folder`
-                  : folderState === "loading" || folderState === "error" || folderState === "missing" ? "Dropbox files" : `${recordedFileCount} of ${documentTargets.length} file links recorded`}
-              </p>
-              {!dropboxFiles.length && folderState !== "missing" && folderState !== "error" && <p className="text-xs leading-relaxed text-slate-600">
+                  : `${recordedFileCount} of ${documentTargets.length} file links recorded`}
+              </p>}
+              {!dropboxFiles.length && !folderUnavailable && <p className="text-xs leading-relaxed text-slate-600">
                 Project status and folder links do not confirm document contents or customer delivery.
               </p>}
               {project.generationState === "stale" && <p className="text-xs text-amber-800">Earlier inputs · results need a new review.</p>}
@@ -1384,6 +1367,7 @@ export default function ProjectDetail({
                   ? getAvailableDocumentLink(receipt.url)
                   : receipt ? undefined : doc === "Job Order PDF" ? jobOrderFileLink : undefined;
 
+                if (folderUnavailable && !docLink && (!receipt || receipt.outcome === "produced")) return null;
                 const isClickable = !!docLink;
                 const Row = isClickable ? "a" : "div";
                 const templateLink = getTemplateDocLink(
@@ -1491,6 +1475,7 @@ export default function ProjectDetail({
           </section>
 
           {/* Quick Resources */}
+          {(documentFolderLink || jobs.length > 0 || jobOrderFileLink || [project.civilDrawingsLink, project.invoiceLink, project.trelloLink].some(link => getAvailableDocumentLink(link))) &&
           <section id="order-links" aria-labelledby="order-links-heading" tabIndex={-1} className="order-sheet bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
             <h4 id="order-links-heading" className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3">
               {newVersion && <FolderOpen className="h-4 w-4" />} Quick Links
@@ -1519,19 +1504,10 @@ export default function ProjectDetail({
                     <span className="flex-1 truncate">{label}</span>
                     <ExternalLink className="h-3 w-3 text-slate-300 group-hover:text-brand-400 shrink-0" />
                   </a>
-                ) : (
-                  <div
-                    key={label}
-                    className="flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm text-slate-300 cursor-not-allowed"
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span className="flex-1 truncate">{label}</span>
-                    {newVersion && <small>Unavailable</small>}
-                  </div>
-                )
+                ) : null
               )}
             </div>
-          </section>
+          </section>}
 
           {/* Actions Card */}
           <section id="order-actions" aria-labelledby="order-actions-heading" tabIndex={-1}
@@ -1637,7 +1613,7 @@ export default function ProjectDetail({
                     onClick={handleDelete}
                     className="flex items-center justify-center px-4 py-2.5 border border-red-200 text-sm font-medium rounded-lg text-red-700 bg-white hover:bg-red-50 hover:border-red-300 transition-all shadow-sm"
                   >
-                    Delete
+                    Archive
                   </button>
                   <button
                     onClick={handleAccept}
@@ -1758,55 +1734,11 @@ export default function ProjectDetail({
 
           </section>
 
-          {/* Financials */}
-          <section id="order-financials" aria-labelledby="order-financials-heading" tabIndex={-1} className="order-sheet rounded-xl border border-slate-200 bg-slate-50/50 p-6 shadow-sm relative overflow-hidden group">
-            <div className="order-coming-badge absolute inset-0 bg-slate-50/40 backdrop-blur-[1px] z-10 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-              <span className="bg-slate-900 text-white text-[10px] font-bold px-2 py-1 rounded uppercase tracking-widest shadow-xl">
-                Coming Soon
-              </span>
-            </div>
-            <div className="order-coming-content opacity-40 pointer-events-none grayscale">
-              <h4 id="order-financials-heading" className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4 flex items-center gap-2">
-                <DollarSign className="h-4 w-4" /> Financials
-              </h4>
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <label htmlFor="order-input-invoiceTotal" className="text-sm font-medium text-slate-700">
-                    Invoice Total
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                      <span className="text-slate-500 sm:text-sm">$</span>
-                    </div>
-                    <input
-                      id="order-input-invoiceTotal"
-                      type="number"
-                      value={newVersion ? (formData.invoiceTotal ?? "") : (formData.invoiceTotal || "")}
-                      className="pl-7 w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm"
-                      placeholder="0.00"
-                      readOnly
-                    />
-                  </div>
-                </div>
-                {(getAvailableDocumentLink(project.invoiceLink)) ? (
-                  <a
-                    href={project.invoiceLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full flex items-center justify-center px-4 py-2.5 border border-slate-200 text-sm font-medium rounded-lg text-slate-700 bg-white shadow-sm hover:bg-slate-50 transition-colors"
-                  >
-                    <CreditCard className="-ml-1 mr-2 h-4 w-4" />
-                    View Invoice
-                  </a>
-                ) : (
-                  <button disabled={newVersion} className="w-full flex items-center justify-center px-4 py-2.5 border border-slate-200 text-sm font-medium rounded-lg text-slate-700 bg-white shadow-sm">
-                    <CreditCard className="-ml-1 mr-2 h-4 w-4" />
-                    Generate on QuickBooks
-                  </button>
-                )}
-              </div>
-            </div>
-          </section>
+          {project.invoiceTotal != null && String(project.invoiceTotal).trim() !== "" && (
+            <p className="order-sheet flex items-center justify-between gap-3 p-4 text-sm">
+              Invoice total <strong>${project.invoiceTotal}</strong>
+            </p>
+          )}
         </div>
         <EnvironmentWorkspace
           key={JSON.stringify([project.id,project.latitude,project.longitude,project.projectAddress,project.planAnalysisRaw?.siteAddress,project.state,project.countyFips])}
@@ -2039,118 +1971,17 @@ export default function ProjectDetail({
                 </div>
           }
         />
-          {/* SWPPP Specifics */}
-          <section id="order-swppp" aria-labelledby="order-swppp-heading" tabIndex={-1} className="order-sheet bg-white border border-slate-200 rounded-xl p-6 shadow-sm relative overflow-hidden group/swppp">
-            <div className="order-coming-badge absolute inset-0 bg-slate-50/40 backdrop-blur-[1px] z-10 flex items-center justify-center opacity-0 group-hover/swppp:opacity-100 transition-opacity">
-              <span className="bg-slate-900 text-white text-[10px] font-bold px-2 py-1 rounded uppercase tracking-widest shadow-xl">
-                Coming Soon
-              </span>
-            </div>
-            <div className="order-coming-content opacity-40 pointer-events-none grayscale">
-              <h4 id="order-swppp-heading" className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-6 flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4" /> SWPPP Specifics
-              </h4>
-              <div className="order-field-grid grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="space-y-2">
-                  <label className="text-sm font-medium text-slate-700">
-                    NOI Acknowledgement
-                  </label>
-                  <div className="flex flex-col gap-2">
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="noiType"
-                        checked={formData.noiType === "Large"}
-                        onChange={() => handleChange("noiType", "Large")}
-                        className="text-brand-600 focus:ring-brand-500"
-                        disabled={newVersion || isApproved}
-                      />
-                      <span className="text-sm text-slate-600">
-                        Large Construction Site
-                      </span>
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="noiType"
-                        checked={formData.noiType === "Small"}
-                        onChange={() => handleChange("noiType", "Small")}
-                        className="text-brand-600 focus:ring-brand-500"
-                        disabled={newVersion || isApproved}
-                      />
-                      <span className="text-sm text-slate-600">
-                        Small Construction Site
-                      </span>
-                    </label>
-                  </div>
-                </div>
-
-                <div className="md:col-span-2 space-y-4 pt-4 border-t border-slate-100">
-                  <div className="space-y-2">
-                    <label htmlFor="order-input-swppp-swpppProjectDescription" className="text-sm font-medium text-slate-700">
-                      SWPPP Document Description
-                    </label>
-                    <OrderFieldControl
-                      multiline
-                      id="order-input-swppp-swpppProjectDescription"
-                      value={formData.swpppProjectDescription || ""}
-                      onChange={(e) =>
-                        handleChange("swpppProjectDescription", e.target.value)
-                      }
-                      rows={3}
-                      className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 bg-slate-50/30"
-                      placeholder="This description will appear in the SWPPP document..."
-                      disabled={newVersion || isApproved}
-                    />
-                  </div>
-
-                  <div className="space-y-2">
-                    <label htmlFor="order-input-swppp-sequenceActivities" className="text-sm font-medium text-slate-700">
-                      Sequence of Major Activities
-                    </label>
-                    <OrderFieldControl
-                      multiline
-                      id="order-input-swppp-sequenceActivities"
-                      value={formData.sequenceActivities || ""}
-                      onChange={(e) =>
-                        handleChange("sequenceActivities", e.target.value)
-                      }
-                      rows={6}
-                      className="w-full text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 font-mono bg-slate-50/30"
-                      disabled={newVersion || isApproved}
-                    />
-                  </div>
-                </div>
-
-                <div className="md:col-span-2 space-y-3">
-                  <label className="text-sm font-medium text-slate-700 flex items-center gap-2">
-                    <ClipboardList className="h-4 w-4 text-slate-400" /> Best
-                    Management Practices
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {bmps.map((bmp) => (
-                      <label
-                        key={bmp}
-                        className="flex items-center gap-2 cursor-pointer p-2 rounded hover:bg-slate-50 border border-transparent hover:border-slate-100"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={
-                            formData.bestManagementPractices?.includes(bmp) ||
-                            false
-                          }
-                          onChange={() => toggleBMP(bmp)}
-                          className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                          disabled={true}
-                        />
-                        <span className="text-sm text-slate-600">{bmp}</span>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
+        {(project.noiType || project.swpppProjectDescription || !!project.bestManagementPractices?.length) && (
+          <details id="order-swppp" className="order-sheet px-5 py-3 text-sm">
+            <summary className="cursor-pointer py-3 font-semibold">Recorded SWPPP details</summary>
+            <dl className="space-y-3 pb-3 whitespace-pre-line break-words">
+              {project.noiType && <div><dt className="font-semibold">NOI site type</dt><dd>{project.noiType}</dd></div>}
+              {project.swpppProjectDescription && <div><dt className="font-semibold">SWPPP description</dt><dd>{project.swpppProjectDescription}</dd></div>}
+              {!!project.bestManagementPractices?.length && <div><dt className="font-semibold">Best management practices</dt>
+                <dd>{Array.isArray(project.bestManagementPractices) ? project.bestManagementPractices.join(", ") : project.bestManagementPractices}</dd></div>}
+            </dl>
+          </details>
+        )}
       </div>
     </div>
     {previewFileName && (

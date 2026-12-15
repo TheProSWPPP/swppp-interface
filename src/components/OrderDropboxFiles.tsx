@@ -11,13 +11,13 @@ export function FolderMessage({ state, retry, count }: { state: FolderState; ret
     disabled: 'In-app preview is unavailable. Check the original folder.',
     missing: 'Check the project folder with OPS before generating any files again.',
     restricted: 'This folder contains multiple orders. Only the matching Job Order is available here, in read-only mode.',
-    error: 'Try again to check the folder in Dropbox.',
+    error: 'Retry the folder check before generating files.',
     ready: 'No PDFs found in this Dropbox folder.',
   }[state];
   return <div role="status" className="text-sm text-slate-600">
     {message}
     {(state === 'error' || state === 'missing' || state === 'ready') && <button type="button" onClick={retry}
-      className="inline-flex items-center gap-1 font-semibold text-brand-700 px-2"><RotateCcw size={14} />Retry</button>}
+      className="inline-flex min-h-11 items-center gap-1 font-semibold text-brand-700 px-2"><RotateCcw size={14} />Retry</button>}
   </div>;
 }
 

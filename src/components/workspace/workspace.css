@@ -217,7 +217,7 @@
 .workspace-legacy :where(button,input:not([type=checkbox]):not([type=radio]),select) { min-height: 44px; }
 .workspace-legacy button { min-width: 44px; }
 .workspace-legacy input:has(+button[class*="translate-y-1/2"]) { padding-right: 60px; }
-.workspace-legacy :where(button,a):hover { transform: none !important; }
+.workspace-legacy :where(button,a):hover:where(:not(.sheet-marker)) { transform: none !important; }
 .workspace-legacy :is(th,[class~="tracking-wider"],[class~="tracking-widest"]) { letter-spacing: .02em; }
 .workspace-legacy th { font-size: 12px; }
 .workspace-legacy td { font-size: 13px; }

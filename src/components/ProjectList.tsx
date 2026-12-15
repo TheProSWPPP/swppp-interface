@@ -428,7 +428,7 @@ export default function ProjectList(props: ProjectListProps) {
             <li key={project.id}>{project.projectName || project.id}</li>
           ))}
         </ul>
-        <p>You can restore archived projects from Tools → Archive.</p>
+        <p>Restore from Tools → Archive within 30 days. After that, archived projects are permanently deleted.</p>
         <div>
           <button autoFocus onClick={() => dialog.current?.close()}>
             Cancel

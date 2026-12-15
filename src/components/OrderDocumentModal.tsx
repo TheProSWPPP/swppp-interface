@@ -108,7 +108,7 @@ export default function OrderDocumentModal({
   const [values, setValues] = useState<Record<string, string>>({});
   const [activeField, setActiveField] = useState<string | null>(null);
   const [tab, setTab] = useState<"pending" | "all">("pending");
-  const [includeClean, setIncludeClean] = useState<Record<string, boolean>>({});
+  const [layout, setLayout] = useState<"split" | "page" | "fields">("split");
   const [syncOrderFields, setSyncOrderFields] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveNotice, setSaveNotice] = useState<{ tone: "ok" | "warn" | "error"; text: string } | null>(null);
@@ -136,7 +136,7 @@ export default function OrderDocumentModal({
     for (const [pdfKey, envKey] of Object.entries(PDF_FIELD_TO_ENV_CHECK)) {
       const check = review.checks.find((c) => c.key === envKey);
       if (check && !check.resolved) {
-        map[pdfKey] = `Order ${check.name.toLowerCase()} check: ${check.label}`;
+        map[pdfKey] = `${check.name} · ${check.label}`;
       }
     }
     return map;
@@ -151,8 +151,8 @@ export default function OrderDocumentModal({
     inspectProjectDocument(project.id, fileName, { fresh, signal: controller.signal })
       .then((inspected) => {
         setDoc(inspected);
-        setIncludeClean({});
         setPage(1);
+        setLayout("split");
         const baseMap = Object.fromEntries(inspected.fields.map((f) => [f.name, f.value]));
         const savedDraft = inspected.editable ? readPdfDraft(project.id, fileName, inspected.file.rev) : null;
         if (savedDraft) {
@@ -215,11 +215,9 @@ export default function OrderDocumentModal({
 
   // Preview-only cleanup is never a dirty edit, even when saving another field.
   // An explicit choice applies only to the current revision, never to a restored draft.
-  const selectedCleanup = Object.fromEntries((doc?.fields || [])
-    .filter(f => f.reviewTextRemoved && includeClean[f.name] && values[f.name] === f.value && f.value)
-    .map(f => [f.name, f.value]));
+  const hasStaffNotes = doc?.fields.some(f => f.reviewTextRemoved);
   const changedCount = Object.keys(changedFields).length;
-  const saveCount = changedCount + Object.keys(selectedCleanup).length;
+  const cleanupOnly = Boolean(hasStaffNotes && !changedCount && doc?.editable);
   const canLeave = () => {
     if (saving) return false;
     if (unsynced) return confirm("Dropbox is saved but the order is still different. Leave without syncing the order?");
@@ -295,19 +293,22 @@ export default function OrderDocumentModal({
 
   const handleFieldChange = (name: string, nextVal: string) => {
     if (locked) return;
-    if (includeClean[name]) setIncludeClean(prev => ({ ...prev, [name]: false }));
     setValues((prev) => ({ ...prev, [name]: nextVal }));
     setSaveNotice(null);
   };
 
   const handleSave = async (retry = false) => {
-    if (!doc || !doc.editable || saving || conflictLatest || (retry ? !unsynced : !saveCount || unsynced)) return;
+    if (!doc || !doc.editable || saving || conflictLatest || (retry ? !unsynced : (!changedCount && !cleanupOnly) || unsynced)) return;
+    const clean = !retry && cleanupOnly;
+    if (clean && !confirm("Remove staff notes from this Dropbox PDF? The order record will stay unchanged.")) return;
     setSaving(true);
     setSaveNotice(null);
     setConflictLatest(null);
     try {
-      const fields = retry && unsynced ? unsynced : { ...selectedCleanup, ...changedFields };
-      const wantSync = (retry || syncOrderFields) && !orderLockedForSync;
+      const fields = retry && unsynced ? unsynced : clean
+        ? Object.fromEntries(doc.fields.filter(f => f.reviewTextRemoved).map(f => [f.name, f.value]))
+        : changedFields;
+      const wantSync = !clean && (retry || syncOrderFields) && !orderLockedForSync;
       let expected = orderBaseline;
       if (retry) {
         if (!wantSync) throw Error("The order is locked. Reopen for review to change it.");
@@ -347,7 +348,6 @@ export default function OrderDocumentModal({
         const nextValues = Object.fromEntries(res.fields.map((f) => [f.name, f.value]));
         setDoc({ ...doc, file: res.file, fields: res.fields });
         setValues(nextValues);
-        setIncludeClean({});
         setPinnedPendingNames(
           res.fields.filter((f) => Boolean(fieldReviewReason(f, nextValues[f.name] ?? "", envReasons))).map((f) => f.name),
         );
@@ -396,7 +396,6 @@ export default function OrderDocumentModal({
       if (target?.editable && choices[k] !== "latest") merged[k] = v;
     }
     setDoc(conflictLatest);
-    setIncludeClean({});
     setImgError(false);
     setPage(1);
     setValues(merged);
@@ -435,11 +434,11 @@ export default function OrderDocumentModal({
             <FileText className="h-5 w-5 shrink-0 text-brand-600" />
             <div className="min-w-0">
               <h3 className="truncate text-sm font-bold text-slate-900" title={fileName}>{fileName}</h3>
-              {doc && <div className="hidden lg:flex items-center gap-2 text-xs text-slate-600 mt-0.5" title={`Dropbox revision ${doc.file.rev}`}>
-                <span>{doc.editable ? "Editable Job Order" : "Read-only preview"}</span>
-                {formatDropboxModified(doc.file.serverModified) && <span>· Updated {formatDropboxModified(doc.file.serverModified)}</span>}
+              {doc && <div className="pdf-meta flex flex-wrap items-center gap-x-2 text-xs text-slate-600 mt-0.5" title={`Dropbox revision ${doc.file.rev}`}>
+                <span className="font-semibold text-brand-700">{doc.editable ? "Editable Job Order" : "Read-only preview"}</span>
+                {formatDropboxModified(doc.file.serverModified) && <span className={changedCount ? "hidden sm:inline" : ""}>Updated {formatDropboxModified(doc.file.serverModified)}</span>}
                 {changedCount > 0 && <span className="text-amber-800">
-                  {draftSavedOk ? `· Draft saved locally (${changedCount})` : `· Unsaved edits (${changedCount})`}
+                  {draftSavedOk ? `Draft saved locally (${changedCount})` : `Unsaved edits (${changedCount})`}
                 </span>}
               </div>}
             </div>
@@ -448,20 +447,21 @@ export default function OrderDocumentModal({
             <button
               type="button"
               onClick={() => loadDocument(true)}
-              disabled={loading || locked || saveCount > 0}
+              disabled={loading || locked || changedCount > 0}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
               title="Reload latest bytes from Dropbox"
             >
               <RefreshCw className="h-3.5 w-3.5" /> Reload
             </button>
-            <a
-              href={projectDocumentRawUrl(project.id, fileName)}
+            {doc && !loading && !loadError && <a
+              href={projectDocumentRawUrl(project.id, fileName, doc.file.rev)}
+              title="Open the saved PDF without staff flags. Unsaved edits are excluded."
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
             >
-              Original PDF <ExternalLink className="h-3 w-3" />
-            </a>
+              {hasStaffNotes ? "Clean PDF" : "Open PDF"} <ExternalLink className="h-3 w-3" />
+            </a>}
             {folderLink && (
               <a
                 href={folderLink}
@@ -484,6 +484,22 @@ export default function OrderDocumentModal({
           </div>
         </div>
 
+        {hasStaffNotes && !loading && !loadError && (
+          <p role="status" className="pdf-clean-note">
+            {doc?.editable
+              ? "Clean PDF leaves out staff notes. Saving edits removes them from the Dropbox file."
+              : "The Dropbox file contains staff notes. Use Clean PDF for a copy without them."}
+          </p>
+        )}
+        {doc?.editable && !loading && !loadError && (
+          <div className="pdf-layout" role="group" aria-label="PDF layout">
+            {(["page", "split", "fields"] as const).map(mode =>
+              <button type="button" key={mode} aria-pressed={layout === mode}
+                onClick={() => { setLayout(mode); if (mode !== "fields" && activeField) reveal(activeField); }}>
+                {mode === "page" ? "PDF" : mode === "split" ? "Split view" : "Fields"}
+              </button>)}
+          </div>
+        )}
         {/* Body */}
         {loading ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 text-slate-500">
@@ -517,6 +533,7 @@ export default function OrderDocumentModal({
           </div>
         ) : (
           <div
+            data-layout={doc.editable ? layout : "page"}
             className={`pdf-panes grid min-h-0 flex-1 grid-cols-1 ${
               doc.editable ? "lg:grid-cols-[minmax(0,1.45fr)_360px]" : ""
             }`}
@@ -561,11 +578,12 @@ export default function OrderDocumentModal({
                   >
                     <ZoomOut className="h-3.5 w-3.5" />
                   </button>
-                  <span className="w-10 text-center font-mono text-[11px]">{zoom}%</span>
+                  <button type="button" aria-label="Reset zoom" onClick={() => setZoom(100)}
+                    className="w-11 text-center font-mono text-xs">{zoom}%</button>
                   <button
                     type="button"
-                    disabled={zoom >= 160}
-                    onClick={() => setZoom((z) => Math.min(160, z + 20))}
+                    disabled={zoom >= 300}
+                    onClick={() => setZoom((z) => Math.min(300, z + 20))}
                     className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40"
                     aria-label="Zoom in"
                   >
@@ -771,16 +789,6 @@ export default function OrderDocumentModal({
                                 className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-brand-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-500"
                               />
                             )}
-                            {f.reviewTextRemoved && !isEdited && (
-                              <div className="mt-2 text-xs leading-relaxed text-slate-600">
-                                <p>The original PDF includes a staff note here.</p>
-                                {val && <label className="flex items-center gap-2 min-h-11 font-medium text-brand-700 cursor-pointer">
-                                  <input type="checkbox" checked={!!includeClean[f.name]} disabled={locked}
-                                    onChange={e => setIncludeClean({...includeClean,[f.name]: e.target.checked})} />
-                                  Remove note on save
-                                </label>}
-                              </div>
-                            )}
                           </div>
                         );
                       })
@@ -789,10 +797,9 @@ export default function OrderDocumentModal({
 
                   {doc.editable && (
                     <div className="pdf-footer space-y-2.5 border-t border-slate-200 bg-slate-50 px-4 py-3">
-                      {changedCount > 0 && <p className="lg:hidden text-xs font-medium text-amber-800">
-                        {draftSavedOk ? `Draft saved locally (${changedCount})` : `Unsaved edits (${changedCount})`}
-                      </p>}
-                      {orderLockedForSync ? (
+                      {cleanupOnly && !unsynced ? (
+                        <p className="text-xs text-slate-600">PDF only · The order stays unchanged.</p>
+                      ) : orderLockedForSync ? (
                         <p className="text-[11px] text-slate-500">
                           PDF-only save · order is already {project.status}
                         </p>
@@ -842,7 +849,7 @@ export default function OrderDocumentModal({
                       <button
                         type="button"
                         onClick={() => void handleSave()}
-                        disabled={locked || saveCount === 0}
+                        disabled={locked || (!changedCount && !cleanupOnly)}
                         className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {saving ? (
@@ -850,7 +857,7 @@ export default function OrderDocumentModal({
                             <Loader2 className="h-3.5 w-3.5 animate-spin" /> {unsynced ? "Checking order…" : "Saving to Dropbox…"}
                           </>
                         ) : (
-                          `Save to Dropbox${saveCount > 0 ? ` (${saveCount})` : ""}`
+                          cleanupOnly ? "Remove staff notes from Dropbox PDF" : `Save to Dropbox${changedCount > 0 ? ` (${changedCount})` : ""}`
                         )}
                       </button>
                     </div>

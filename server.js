@@ -5502,6 +5502,7 @@ const civilReview = registerCivilReview(app, {
   pool: process.env.DATABASE_URL ? pool : null,
   bridge: {
     configured: dropboxBridgeClient.configured,
+    folderMetadata: dropboxBridgeClient.folderMetadata,
     listFolder: dropboxBridgeClient.listFolder,
     downloadPdf: dropboxBridgeClient.downloadPdf,
   },
@@ -5661,8 +5662,14 @@ app.put("/api/projects/:id", async (req, res) => {
     // A folder lookup must never retry, trigger or block document generation.
     if (req.body.__expectedValues?.status === "Approved for Generation" &&
         req.body.status === "Generated" && req.body.folderLink) {
-      rememberGeneratedFolder(pool, dropboxBridgeClient, updatedData).catch(() =>
-        console.warn("Could not record Dropbox folder identity for project", id));
+      const registerFolder = (attempt = 0) => {
+        rememberGeneratedFolder(pool, dropboxBridgeClient, updatedData).catch(() => {
+          const delay = [3000, 15000, 60000][attempt];
+          if (delay) setTimeout(() => registerFolder(attempt + 1), delay).unref();
+          else console.warn("Could not record Dropbox folder identity for project", id);
+        });
+      };
+      registerFolder();
     }
     // Dispatch only after the atomic status transition commits.
     if (trigger) {

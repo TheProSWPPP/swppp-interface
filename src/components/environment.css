@@ -24,7 +24,7 @@
 .env-value div:has(>a){justify-content:end;margin-top:-3px}
 .env-value .space-y-2:has(>.flex){display:flex;align-items:flex-start;justify-content:space-between;gap:9px;flex-wrap:wrap}
 .env-value .space-y-2>.flex{order:2;margin:0}
-.env-value .space-y-2>.flex>a{min-height:28px;display:inline-flex}
+.env-value .space-y-2>.flex>a,.env-value a[href*="google.com/maps"]{min-height:44px;display:inline-flex;align-items:center;flex-shrink:0}
 .env-value .order-read-field{cursor:pointer}
 .env-value textarea{margin-bottom:0}
 .env-grid a,.env-research button,.env-messages button{color:#075c85;font-weight:650;text-decoration:underline;text-underline-offset:3px}
@@ -39,7 +39,7 @@
 .env-result{margin-top:9px;padding-top:9px;border-top:1px solid #e1edf4;display:grid;grid-template-columns:100px 1fr;gap:4px 10px}
 .env-result b{color:#0d3651}
 .env-result a,.env-result span{grid-column:2}
-.env-result a{font-size:12px}
+.env-result a{display:inline-flex;align-items:center;min-height:44px;font-size:12px}
 .env-grid dialog{margin:auto;border-radius:18px;background:white;width:min(1440px,96vw);max-width:96vw;max-height:95dvh;overflow:auto;color:inherit}
 .env-grid dialog::backdrop{background:#062333bb;backdrop-filter:blur(6px)}
 body:has(.env-grid dialog[open]){overflow:hidden}

@@ -74,3 +74,14 @@
 .order-readiness li { border-top:1px solid #dfe8ef; padding:6px 0; }
 .order-readiness b { font-weight:600; color:var(--queue-ink); }
 .order-readiness li span { text-align:right; color:#91451f; }
+
+.order-workspace #order-links :is(button,a),
+.order-workspace .order-sheet .order-value-toggle,
+.order-workspace #order-environment a[href*="google.com/maps"] {min-height:44px}
+@media (max-width: 640px) {
+  .workspace-area-dashboard .order-workspace .order-crumb button,
+  .workspace-area-dashboard .order-workspace .order-jumps :is(.order-reopen,.order-top),
+  .order-workspace .order-readiness button {min-height:44px}
+  .order-workspace .order-sheet a[href*="google.com/maps"] {min-height:44px}
+  .order-workspace .order-files button {min-height:44px}
+}

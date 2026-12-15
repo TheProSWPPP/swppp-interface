@@ -95,12 +95,12 @@ export async function inspectProjectDocument(
 }
 
 export function projectDocumentPageUrl(projectId: string, fileName: string, page: number, rev: string): string {
-  const qs = new URLSearchParams({ file: fileName, page: String(page), rev, preview: "2" });
+  const qs = new URLSearchParams({ file: fileName, page: String(page), rev, preview: "3" });
   return `/api/projects/${encodeURIComponent(projectId)}/documents/page?${qs.toString()}`;
 }
 
-export function projectDocumentRawUrl(projectId: string, fileName: string): string {
-  const qs = new URLSearchParams({ file: fileName });
+export function projectDocumentRawUrl(projectId: string, fileName: string, rev: string): string {
+  const qs = new URLSearchParams({ file: fileName, rev, copy: "clean" });
   return `/api/projects/${encodeURIComponent(projectId)}/documents/raw?${qs.toString()}`;
 }
 
