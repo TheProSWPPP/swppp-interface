@@ -279,9 +279,9 @@ export default function ProjectDetail({
   const openJob = () => jobs.length === 1 ? setPreviewFileName(jobs[0].name) : focusOrderSection("order-documents");
   const savedFolderLink = getAvailableDocumentLink(project.folderLink);
   const [resolvedFolder, setResolvedFolder] = useState<{ id: string; saved: string; url: string }>();
-  const documentFolderLink = folderState === "missing" || folderState === "loading" ? undefined :
-    resolvedFolder && resolvedFolder.id === project.id && resolvedFolder.saved === savedFolderLink
-      ? resolvedFolder.url : savedFolderLink;
+  const documentFolderLink = resolvedFolder && resolvedFolder.id === project.id && resolvedFolder.saved === savedFolderLink
+    ? resolvedFolder.url
+    : folderState === "unsupported" || folderState === "disabled" ? savedFolderLink : undefined;
 
   useEffect(() => {
     setDropboxFiles([]);
@@ -294,7 +294,7 @@ export default function ProjectDetail({
     setFolderState("loading");
     listProjectDocuments(project.id, controller.signal).then(result => {
       if (controller.signal.aborted) return;
-      setFolderState(!result.configured ? "disabled" : !result.folderPath ? "unsupported" : "ready");
+      setFolderState(!result.configured ? "disabled" : !result.folderPath ? "unsupported" : result.restricted ? "restricted" : "ready");
       const url = getAvailableDocumentLink(result.folderUrl);
       if (url) setResolvedFolder({ id: project.id, saved: savedFolderLink, url });
       setDropboxFiles(result.files || []);
@@ -1335,7 +1335,7 @@ export default function ProjectDetail({
                 isAnalyzing || isRetriggering || isGenerating ? approveHint : null} />
             <div className="order-files space-y-2">
               <p className="text-sm font-semibold text-slate-800">
-                {dropboxFiles.length > 0
+                {folderState === "restricted" ? "Verified Job Order" : dropboxFiles.length > 0
                   ? `${dropboxFiles.length} PDF${dropboxFiles.length === 1 ? "" : "s"} in Dropbox folder`
                   : folderState === "loading" || folderState === "error" || folderState === "missing" ? "Dropbox files" : `${recordedFileCount} of ${documentTargets.length} file links recorded`}
               </p>

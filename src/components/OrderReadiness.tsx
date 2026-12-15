@@ -84,7 +84,8 @@ export default function OrderReadiness({ project, review, files, folder, pending
                 </>
               ) : (
                 <p>{folder === "none" ? "No project folder linked." :
-                  folder === "missing" ? "Dropbox couldn’t find the project folder." :
+                  folder === "missing" ? "Couldn’t confirm the Dropbox folder for this order." :
+                  folder === "restricted" ? "Job Order matched in a shared folder." :
                   folder === "error" ? "Couldn’t load the Dropbox file list." :
                   "Open Dropbox to check the files."}</p>
               )}

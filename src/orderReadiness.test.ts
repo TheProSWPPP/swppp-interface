@@ -151,7 +151,7 @@ describe("document readiness", () => {
       renderToStaticMarkup(createElement(OrderReadiness, { project, review, folder, files: [] }));
     expect(render("loading")).not.toContain("No matching PDF");
     expect(render("error")).toContain("Couldn’t load the Dropbox file list");
-    expect(render("missing")).toContain("Dropbox couldn’t find the project folder");
+    expect(render("missing")).toContain("Couldn’t confirm the Dropbox folder for this order");
     expect(render("missing")).not.toContain("ready for review");
     expect(render("ready")).toContain("<b>Hard copy</b><span>Requested</span>");
     expect(render("ready")).not.toContain("Ready to deliver");

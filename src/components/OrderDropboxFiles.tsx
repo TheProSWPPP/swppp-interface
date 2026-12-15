@@ -1,7 +1,7 @@
 import { FileText, ExternalLink, RotateCcw } from 'lucide-react';
 import type { ProjectDropboxFile } from '../lib/projectDocumentsApi';
 
-export type FolderState = "none" | "loading" | "unsupported" | "disabled" | "missing" | "error" | "ready";
+export type FolderState = "none" | "loading" | "unsupported" | "disabled" | "missing" | "restricted" | "error" | "ready";
 
 export function FolderMessage({ state, retry, count }: { state: FolderState; retry: () => void; count: number }) {
   if (state === 'none' || (state === 'ready' && count)) return null;
@@ -9,8 +9,9 @@ export function FolderMessage({ state, retry, count }: { state: FolderState; ret
     loading: 'Checking Dropbox folder…',
     unsupported: 'This folder link opens in Dropbox. In-app preview is unavailable for this link.',
     disabled: 'In-app preview is unavailable. Check the original folder.',
-    missing: 'The folder may have moved or been renamed. Check Dropbox before generating any files again.',
-    error: 'Try again or open the folder directly in Dropbox.',
+    missing: 'Check the project folder with OPS before generating any files again.',
+    restricted: 'This folder contains multiple orders. Only the matching Job Order is available here, in read-only mode.',
+    error: 'Try again to check the folder in Dropbox.',
     ready: 'No PDFs found in this Dropbox folder.',
   }[state];
   return <div role="status" className="text-sm text-slate-600">

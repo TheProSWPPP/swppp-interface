@@ -67,7 +67,7 @@ export class MissingDropboxFolder extends Error {}
 export async function listProjectDocuments(
   projectId: string,
   signal?: AbortSignal,
-): Promise<{ configured: boolean; folderPath?: string | null; folderUrl?: string | null; files: ProjectDropboxFile[] }> {
+): Promise<{ configured: boolean; folderPath?: string | null; folderUrl?: string | null; restricted?: boolean; files: ProjectDropboxFile[] }> {
   const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/documents`, {
     credentials: "include",
     signal,
