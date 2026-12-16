@@ -181,13 +181,13 @@ export async function patchPermitMailbox(
   });
 }
 
-export interface MsgpTemplate { subject: string; body_html: string; apollo_sequence_id: string | null; updated_at?: string; }
+export interface MsgpTemplate { variant?: string; subject: string; body_html: string; apollo_sequence_id: string | null; updated_at?: string; }
 
 export async function getMsgpTemplate(): Promise<{ template: MsgpTemplate }> {
   return j<{ template: MsgpTemplate }>(`/api/permits/msgp-template`);
 }
-export async function putMsgpTemplate(subject: string, body_html: string): Promise<{ template: MsgpTemplate }> {
-  return j<{ template: MsgpTemplate }>(`/api/permits/msgp-template`, { method: "PUT", body: JSON.stringify({ subject, body_html }) });
+export async function putMsgpTemplate(subject: string, body_html: string, template: MsgpTemplate | null): Promise<{ template: MsgpTemplate }> {
+  return j<{ template: MsgpTemplate }>(`/api/permits/msgp-template`, { method: "PUT", body: JSON.stringify({ subject, body_html,variant:template?.variant,updated_at:template?.updated_at }) });
 }
 export async function createMsgpSequence(): Promise<{ apollo_sequence_id: string }> {
   return j<{ apollo_sequence_id: string }>(`/api/permits/msgp-sequence/create`, { method: "POST", body: "{}" });

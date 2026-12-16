@@ -83,7 +83,7 @@ export default function AIContent() {
   }, []);
 
   useEffect(() => {
-    const hasGenerating = items.some((i) => i.status === "generating");
+    const hasGenerating = items.some((i) => i.status === "generating" || i.writerHold === "Waiting for writer");
     if (!hasGenerating) return;
     const interval = setInterval(fetchData, 10000);
     return () => clearInterval(interval);
@@ -172,8 +172,8 @@ export default function AIContent() {
   const handleGenerate = async (id: string) => {
     try {
       const res = await fetch(`/api/ai-content/${id}/generate`, { method: "POST", credentials: "include" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      push("success", "Generation started — this can take a few minutes.");
+      if (!res.ok) push("error", (await res.json()).error || "Could not queue article");
+      else push("success", "Queued for writing.");
       await fetchData();
     } catch (err) {
       console.error("Failed to trigger generation:", err);
@@ -190,7 +190,10 @@ export default function AIContent() {
         body: JSON.stringify({ ids }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      push("success", `Generation started for ${ids.length} article${ids.length === 1 ? "" : "s"} — this can take a few minutes.`);
+      const { results } = await res.json();
+      const queued = results.filter((r: {status:string}) => r.status === "queued").length;
+      const held = results.filter((r: {status:string}) => r.status === "skipped").length;
+      push(queued ? "success" : "error", `${queued} queued · ${held} skipped · ${results.length-queued-held} failed`);
       await fetchData();
     } catch (err) {
       console.error("Failed to bulk generate:", err);

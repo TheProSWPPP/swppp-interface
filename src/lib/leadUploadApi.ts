@@ -146,12 +146,13 @@ export async function patchJobRow(
   return res.json();
 }
 
-export async function approveJob(jobId: string): Promise<{ ok: boolean }> {
+export async function approveJob(jobId: string,reviewed=""): Promise<{ ok: boolean }> {
   const res = await fetch(`/api/leads/upload/${jobId}/approve`, {
+    headers:{"Content-Type":"application/json"}, body:JSON.stringify({reviewed}),
     method: "POST",
     credentials: "include",
   });
-  if (!res.ok) throw new Error(`Approve failed: ${res.status}`);
+  if (!res.ok) throw new Error((await res.json().catch(()=>({}))).error || `Approve failed: ${res.status}`);
   return res.json();
 }
 

@@ -340,7 +340,7 @@ export default function LeadUpload() {
 
       {activeJob && activeJob.status === "ready" && (
         <div className="mt-6">
-          <LeadImportPreview
+          <LeadImportPreview key={activeJob.id}
             job={activeJob}
             onApproved={() => {
               getLeadImportStatus(activeJob.id).then(setActiveJob).catch(console.error);

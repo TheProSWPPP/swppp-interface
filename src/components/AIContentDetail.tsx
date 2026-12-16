@@ -13,7 +13,6 @@ import {
   AlertTriangle,
   Clock,
   Sparkles,
-  RefreshCw,
   FileEdit,
   GitBranch,
   Check,
@@ -59,7 +58,7 @@ export default function AIContentDetail({
   const [versionLoading, setVersionLoading] = useState(false);
   const [versionAction, setVersionAction] = useState<string | null>(null);
 
-  const isEditable = item.status === "queued" || item.status === "failed";
+  const isEditable = !item.writerHold && (item.status === "queued" || item.status === "failed");
   const isPillar = item.type === "pillar";
 
   const pillar = item.pillarId ? allItems.find((i) => i.id === item.pillarId) : null;
@@ -94,10 +93,6 @@ export default function AIContentDetail({
     onUpdate(item.id, { ownerFacts: editFacts.trim() });
   };
 
-  const handleRegenerate = () => {
-    onGenerate(item.id);
-  };
-
   const handleNewVersion = async () => {
     if (!confirm(`Generate a new version of this pillar?\n\nThe existing v${item.version || 1} stays current until the new version is promoted.`)) return;
     setVersionAction("creating");
@@ -115,7 +110,7 @@ export default function AIContentDetail({
   };
 
   const handleSetCurrent = async (versionId: string) => {
-    if (!confirm("Promote this version to current? Spokes will start linking to this version's URL on next generation.")) return;
+    if (!confirm("Promote this version to current? This replaces the live article with the draft at the existing URL.")) return;
     setVersionAction(versionId);
     try {
       const res = await fetch(`/api/ai-content/${versionId}/set-current`, { method: "POST", credentials: "include" });
@@ -137,19 +132,13 @@ export default function AIContentDetail({
           <ArrowLeft className="h-4 w-4" /> Back
         </button>
         <div className="flex items-center gap-2">
-          {item.status === "draft" && !isPillar && (
-            <button onClick={handleRegenerate}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-brand-600 bg-brand-50 hover:bg-brand-100 transition-colors">
-              <RefreshCw className="h-3.5 w-3.5" /> Regenerate
-            </button>
-          )}
-          {isPillar && (item.status === "draft" || item.status === "published") && (
+          {isPillar && item.isCurrent && item.status === "published" && (
             <button onClick={handleNewVersion} disabled={versionAction === "creating"}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-brand-600 bg-brand-50 hover:bg-brand-100 transition-colors disabled:opacity-50">
               <GitBranch className="h-3.5 w-3.5" /> {versionAction === "creating" ? "Starting..." : "New Version"}
             </button>
           )}
-          {(item.status === "queued" || item.status === "failed") && (
+          {isEditable && (
             <button
               onClick={() => onGenerate(item.id)}
               title={item.status === "failed" ? "Retry generation — runs the AI writer again" : "Start AI generation — writes the article and pushes a draft to WordPress (takes 2-5 min)"}
@@ -252,7 +241,8 @@ export default function AIContentDetail({
           </div>
 
           {/* What happens next? — contextual help */}
-          {item.status === "queued" && (
+          {item.status === "queued" && item.writerHold && <p role="status">{item.writerHold}</p>}
+          {item.status === "queued" && !item.writerHold && (
             <div className="flex items-start gap-2 p-3 bg-blue-50 rounded-xl border border-blue-100">
               <Info className="h-4 w-4 text-blue-600 flex-shrink-0 mt-0.5" />
               <div className="space-y-1">
@@ -266,7 +256,7 @@ export default function AIContentDetail({
               <Info className="h-4 w-4 text-blue-600 flex-shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-blue-900">Draft ready in WordPress</p>
-                <p className="text-xs text-blue-800">Click <span className="font-semibold">Open in WP</span> to review. If something's off, click <span className="font-semibold">Regenerate</span> — that overwrites the draft with a fresh AI run.</p>
+                <p className="text-xs text-blue-800">Open the saved draft in WordPress to review or edit it.</p>
               </div>
             </div>
           )}
@@ -275,7 +265,7 @@ export default function AIContentDetail({
               <Info className="h-4 w-4 text-blue-600 flex-shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-blue-900">Pillar draft ready</p>
-                <p className="text-xs text-blue-800">Open in WP to review. To replace it, click <span className="font-semibold">New Version</span> — that creates a SECOND draft (separate WP URL). The current pillar URL stays untouched until you click <span className="font-semibold">Set current</span> on the new version below.</p>
+                <p className="text-xs text-blue-800">Review this draft in WordPress before publishing it.</p>
               </div>
             </div>
           )}
@@ -285,7 +275,7 @@ export default function AIContentDetail({
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-emerald-900">Pillar is live</p>
                 <p className="text-xs text-emerald-800">
-                  This article is published at the SEO URL. To rewrite it without losing rankings, click <span className="font-semibold">New Version</span> — that creates a fresh AI draft at a SEPARATE temporary URL (existing one keeps working). Review the new draft in WordPress, then click <span className="font-semibold">Set current</span> on it to copy its content into this URL. The old version is moved to WP Trash (recoverable).
+                  This article is published at the SEO URL. To rewrite it without losing rankings, click <span className="font-semibold">New Version</span> — that creates a fresh AI draft at a SEPARATE temporary URL (existing one keeps working). Review the new draft in WordPress, then click <span className="font-semibold">Set current</span> on it to copy its content into this URL. The separate draft is retained.
                 </p>
               </div>
             </div>
@@ -304,7 +294,8 @@ export default function AIContentDetail({
               <Info className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-amber-900">Generation failed</p>
-                <p className="text-xs text-amber-800">Click <span className="font-semibold">Retry generation</span> to try again. If it keeps failing, the n8n workflow probably hit an error (check the error message below).</p>
+                <p className="text-xs text-amber-800">{item.writerHold || "Review the error before retrying."}
+                  {item.writerHold && <a className="block text-xs underline" target="_blank" rel="noreferrer" href={`https://proswppp.com/wp-admin/edit.php?s=${encodeURIComponent(item.keyword)}`}>Search WordPress</a>}</p>
               </div>
             </div>
           )}
@@ -360,7 +351,7 @@ export default function AIContentDetail({
                       <span className={cn("rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase border flex-shrink-0", statusColors[v.status])}>{v.status}</span>
                       {v.generatedAt && <span className="text-[10px] text-slate-400 truncate">{new Date(v.generatedAt).toLocaleDateString()}</span>}
                     </div>
-                    {!v.isCurrent && (v.status === "draft" || v.status === "published") && (
+                    {!v.isCurrent && v.status === "draft" && (
                       <button
                         onClick={() => handleSetCurrent(v.id)}
                         disabled={versionAction === v.id}

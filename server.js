@@ -1,3 +1,5 @@
+import {ensureBidReview,bidReview,approveImport,reviewToken} from './lib/bidReview.js';
+import {articleHold, transaction, enqueueArticle, runWriter, promoteWordpress, syncPublicArticles} from './lib/articleQueue.js';
 import { ensureCivilReviews } from "./lib/civilReviewStorage.js";
 import { registerSiteResearch } from "./lib/siteResearch.js";
 import { registerCivilReview } from "./lib/civilReview.js";
@@ -716,6 +718,7 @@ async function initDB() {
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_lead_import_rows_status ON lead_import_rows(status)`);
     console.log("Table 'lead_import_rows' verified/created.");
     await ensureImportReceipts(pool);
+    await ensureBidReview(pool);
     await ensureContactLookups(pool);
 
     await pool.query(`
@@ -1590,7 +1593,7 @@ function bidInviteDeps(mode, extra = {}) {
     verifyEmail: (email) => emailVerify.verifyEmail(email), isCustomerLead,
     draftReply: createGeminiQuietDrafter({ apiKey: GEMINI_API_KEY, model: cfg.replyModel || GEMINI_MODEL }),
     onlyLeads: cfg.onlyLeads, perMailboxDay: cfg.perMailboxDay, minBidDate: cfg.minBidDate, companyId: cfg.companyId,
-    mailboxSentToday, ...extra,
+    mailboxSentToday, ...extra, ownerReview:true,
   };
 }
 {
@@ -5934,7 +5937,7 @@ app.post("/api/ai-content/import-wp", async (req, res) => {
           // Update if status changed (draft→published) or URL changed
           if (existing.status !== "published" || existing.wordpress_url !== wpUrl) {
             await pool.query(
-              "UPDATE ai_content SET status = 'published', wordpress_url = $1, published_at = $2, updated_at = NOW() WHERE id = $3",
+              "UPDATE ai_content SET status = 'published', wordpress_url = $1, published_at = $2, error_message=NULL, updated_at = NOW() WHERE id = $3 AND status<>'generating'",
               [wpUrl, post.date_gmt + 'Z', existing.id]
             );
             updated++;
@@ -6036,6 +6039,7 @@ app.get("/api/ai-content", async (req, res) => {
       n8nExecutionId: r.n8n_execution_id,
       errorMessage: r.error_message,
       metadata: r.metadata,
+      writerHold: articleHold(r),
       ownerFacts: rowOwnerFacts(r),
       version: r.version || 1,
       basePillarId: r.base_pillar_id,
@@ -6184,8 +6188,10 @@ app.put("/api/ai-content/:id", async (req, res) => {
 
     fields.push("updated_at = NOW()");
     params.push(id);
-    await pool.query(`UPDATE ai_content SET ${fields.join(", ")} WHERE id = $${params.length}`, params);
-
+    if (status || wordpressUrl !== undefined) return res.status(409).json({error:"Sync publication from WordPress."});
+    const edit = await pool.query(`UPDATE ai_content SET ${fields.join(", ")} WHERE id = $${params.length}
+      AND status<>'generating' AND metadata#>>'{writer,state}' IS DISTINCT FROM 'pending'`, params);
+    if (!edit.rowCount) return res.status(409).json({error:"Writer already queued."});
     const result = await pool.query("SELECT * FROM ai_content WHERE id = $1", [id]);
     if (result.rows.length === 0) return res.status(404).json({ error: "Not found" });
     const r = result.rows[0];
@@ -6215,7 +6221,7 @@ app.delete("/api/ai-content/:id", async (req, res) => {
   }
 
   try {
-    const result = await pool.query("DELETE FROM ai_content WHERE id = $1", [id]);
+    const result = await pool.query("DELETE FROM ai_content WHERE id = $1 AND status<>'generating' AND metadata#>>'{writer,state}' IS DISTINCT FROM 'pending' AND metadata#>>'{article_generation_safety,stage}' IS DISTINCT FROM 'needs_reconciliation'" , [id]);
     if (result.rowCount === 0) return res.status(404).json({ error: "Not found" });
     res.status(204).send();
   } catch (err) {
@@ -6236,7 +6242,7 @@ app.post("/api/ai-content/delete-bulk", async (req, res) => {
   }
 
   try {
-    await pool.query("DELETE FROM ai_content WHERE id = ANY($1)", [ids]);
+    await pool.query("DELETE FROM ai_content WHERE id = ANY($1) AND status<>'generating' AND metadata#>>'{writer,state}' IS DISTINCT FROM 'pending' AND metadata#>>'{article_generation_safety,stage}' IS DISTINCT FROM 'needs_reconciliation'" , [ids]);
     res.status(204).send();
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -6256,15 +6262,27 @@ app.post("/api/ai-content/:id/generate", async (req, res) => {
   }
 
   try {
-    const current = await pool.query("SELECT * FROM ai_content WHERE id = $1", [id]);
-    if (current.rows.length === 0) return res.status(404).json({ error: "Not found" });
-    const row = current.rows[0];
+    const result = await transaction(pool,c=>enqueueArticle(c,id));
+    res.status(result.error ? 409 : 202).json(result);
+  } catch (e) { res.status(500).json({error:e.message}); }
+});
 
-    await pool.query(
-      "UPDATE ai_content SET status = 'generating', error_message = NULL, updated_at = NOW() WHERE id = $1",
-      [id]
-    );
+app.post("/api/ai-content/generate-bulk", async (req,res) => {
+  const {ids} = req.body;
+  if (!Array.isArray(ids) || !ids.length || ids.some(id=>typeof id!=='string')) return res.status(400).json({error:"Article IDs required"});
+  if (!process.env.DATABASE_URL) return res.status(503).json({error:"Writer unavailable"});
+  const results=[];
+  for (const id of new Set(ids)) {
+    try { results.push(await transaction(pool,c=>enqueueArticle(c,id))); }
+    catch { results.push({id,status:'failed',error:'Could not queue article'}); }
+  }
+  res.json({results});
+});
 
+// The active workflow completes its own execution-scoped database claim.
+app.post("/api/ai-content/callback", (_req,res)=>res.sendStatus(410));
+
+async function dispatchArticle(row) {
     // Build pillar context if this is a spoke with a pillar.
     // Walk to the CURRENT version of the pillar lineage so spokes always link to the live URL.
     let pillarContext = null;
@@ -6294,112 +6312,14 @@ app.post("/api/ai-content/:id/generate", async (req, res) => {
       owner_facts: rowOwnerFacts(row),
     };
 
-    console.log(`Triggering n8n content generation for: ${row.keyword} (${row.type})`);
-    fetch(N8N_CONTENT_WEBHOOK_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(webhookPayload),
-    })
-      .then((response) => console.log(`n8n content webhook response: ${response.status}`))
-      .catch((err) => {
-        console.error("Failed to trigger n8n content webhook:", err);
-        pool.query(
-          "UPDATE ai_content SET status = 'failed', error_message = $1, updated_at = NOW() WHERE id = $2",
-          [`Webhook failed: ${err.message}`, id]
-        );
-      });
+    if (row.type==='pillar' && row.version>1) Object.assign(webhookPayload,{
+      is_new_version:true, existing_wp_post_id:row.metadata.parentPostId,
+      existing_wp_url:row.legacy_wordpress_url, base_pillar_id:row.base_pillar_id, version:row.version
+    });
+    return fetch(N8N_CONTENT_WEBHOOK_URL,{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(webhookPayload),signal:AbortSignal.timeout(30000),redirect:'error'});
+}
 
-    res.json({ ...row, status: "generating" });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post("/api/ai-content/generate-bulk", async (req, res) => {
-  const { ids } = req.body;
-  if (!ids || !Array.isArray(ids)) return res.status(400).json({ error: "ids array required" });
-
-  const results = [];
-  for (const id of ids) {
-    try {
-      const response = await fetch(`${RAILWAY_PUBLIC_URL}/api/ai-content/${id}/generate`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: req.headers.authorization,
-        },
-      });
-      results.push({ id, status: response.ok ? "triggered" : "failed" });
-    } catch (err) {
-      results.push({ id, status: "failed", error: err.message });
-    }
-  }
-  res.json({ results });
-});
-
-// n8n callback — HMAC-protected (allows passthrough for legacy n8n that hasn't been updated yet,
-// guarded behind a feature flag so we can flip to strict once the n8n side is patched).
-app.post("/api/ai-content/callback", async (req, res) => {
-  const expectedSig = req.get("X-N8N-Signature");
-  if (process.env.AI_CONTENT_CALLBACK_STRICT === "true") {
-    const computed = crypto.createHmac("sha256", N8N_CALLBACK_SECRET).update(JSON.stringify(req.body)).digest("hex");
-    if (expectedSig !== computed) {
-      console.warn("AI content callback HMAC mismatch — rejecting");
-      return res.status(401).json({ error: "invalid signature" });
-    }
-  } else if (expectedSig) {
-    // If n8n sends a sig and it's wrong, log it but don't reject (transition mode)
-    const computed = crypto.createHmac("sha256", N8N_CALLBACK_SECRET).update(JSON.stringify(req.body)).digest("hex");
-    if (expectedSig !== computed) console.warn("AI content callback HMAC sent but mismatched (non-strict mode, allowing)");
-  }
-  const { content_id, status, wordpress_post_id, wordpress_url, title, word_count, n8n_execution_id, error_message } = req.body;
-  if (!content_id) return res.status(400).json({ error: "content_id required" });
-
-  console.log(`AI content callback: ${content_id} → ${status}`);
-
-  if (!process.env.DATABASE_URL) {
-    const item = memoryContent.find((c) => c.id === content_id);
-    if (!item) return res.status(404).json({ error: "Not found" });
-    if (status) item.status = status;
-    if (title) item.title = title;
-    if (word_count) item.wordCount = word_count;
-    if (wordpress_post_id) item.wordpressPostId = wordpress_post_id;
-    if (wordpress_url) item.wordpressUrl = wordpress_url;
-    if (n8n_execution_id) item.n8nExecutionId = n8n_execution_id;
-    if (error_message) item.errorMessage = error_message;
-    item.updatedAt = new Date().toISOString();
-    if (status === "draft") item.generatedAt = new Date().toISOString();
-    return res.json({ ok: true });
-  }
-
-  try {
-    const fields = ["updated_at = NOW()"];
-    const params = [];
-    if (status) { params.push(status); fields.push(`status = $${params.length}`); }
-    if (title) { params.push(title); fields.push(`title = $${params.length}`); }
-    if (word_count) { params.push(word_count); fields.push(`word_count = $${params.length}`); }
-    if (wordpress_post_id) { params.push(wordpress_post_id); fields.push(`wordpress_post_id = $${params.length}`); }
-    if (wordpress_url) { params.push(wordpress_url); fields.push(`wordpress_url = $${params.length}`); }
-    if (n8n_execution_id) { params.push(n8n_execution_id); fields.push(`n8n_execution_id = $${params.length}`); }
-    if (error_message) { params.push(error_message); fields.push(`error_message = $${params.length}`); }
-    if (status === "draft") fields.push("generated_at = NOW()");
-
-    params.push(content_id);
-    await pool.query(`UPDATE ai_content SET ${fields.join(", ")} WHERE id = $${params.length}`, params);
-    res.json({ ok: true });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// ============================================================================
-// Pillar Versioning
-// - List all versions in a pillar lineage
-// - Regenerate as new version (clones metadata, bumps version, NOT yet current)
-// - Atomically promote a version to current (DB flip + WP URL update with rollback)
-// ============================================================================
-
-// List all versions in a pillar's lineage (by base_pillar_id)
 app.get("/api/ai-content/pillar/:state/versions", async (req, res) => {
   if (!process.env.DATABASE_URL) return res.json([]);
   const { state } = req.params;
@@ -6438,187 +6358,43 @@ app.get("/api/ai-content/pillar/:state/versions", async (req, res) => {
   }
 });
 
-// Regenerate as new version: clones metadata from a pillar, bumps version, kicks off n8n.
-// New version is NOT immediately current — must be promoted via /set-current after generation completes.
-app.post("/api/ai-content/:id/regenerate-as-new-version", async (req, res) => {
-  const { id } = req.params;
-  if (!process.env.DATABASE_URL) return res.status(501).json({ error: "DB required" });
+app.post("/api/ai-content/:id/regenerate-as-new-version", async (req,res) => {
+  if (!process.env.DATABASE_URL) return res.sendStatus(503);
   try {
-    const cur = await pool.query("SELECT * FROM ai_content WHERE id = $1", [id]);
-    if (cur.rows.length === 0) return res.status(404).json({ error: "Not found" });
-    const row = cur.rows[0];
-    if (row.type !== "pillar") return res.status(400).json({ error: "Only pillars can be versioned" });
-
-    const basePillarId = row.base_pillar_id || row.id;
-    const maxV = await pool.query(
-      "SELECT COALESCE(MAX(version), 1) AS max_version FROM ai_content WHERE base_pillar_id = $1",
-      [basePillarId]
-    );
-    const newVersion = (maxV.rows[0].max_version || 1) + 1;
-    const newId = `content_${Date.now()}_v${newVersion}_${Math.random().toString(36).slice(2, 6)}`;
-
-    await pool.query(
-      `INSERT INTO ai_content (id, type, status, keyword, state, base_pillar_id, version, is_current, legacy_wordpress_url, metadata)
-       VALUES ($1, 'pillar', 'queued', $2, $3, $4, $5, FALSE, $6, $7::jsonb)`,
-      [newId, row.keyword, row.state, basePillarId, newVersion, row.wordpress_url,
-        JSON.stringify(rowOwnerFacts(row) ? { owner_facts: rowOwnerFacts(row) } : {})]
-    );
-
-    // Trigger n8n. n8n will CREATE a brand-new WP draft post (versioned slug) — does NOT
-    // touch the live v1 post. The live URL is only swapped at /set-current promotion time.
-    const webhookPayload = {
-      content_id: newId,
-      type: "pillar",
-      keyword: row.keyword,
-      state: row.state,
-      callback_url: `${RAILWAY_PUBLIC_URL}/api/ai-content/callback`,
-      pillar_context: null,
-      owner_facts: rowOwnerFacts(row),
-      // is_new_version flag tells n8n to use the versioned-slug create path
-      is_new_version: true,
-      existing_wp_post_id: row.wordpress_post_id,  // for reference / audit only
-      existing_wp_url: row.wordpress_url,
-      base_pillar_id: basePillarId,
-      version: newVersion,
-    };
-
-    await pool.query("UPDATE ai_content SET status = 'generating', updated_at = NOW() WHERE id = $1", [newId]);
-
-    fetch(N8N_CONTENT_WEBHOOK_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(webhookPayload),
-    })
-      .then((r) => console.log(`n8n new-version webhook: ${r.status}`))
-      .catch((err) => {
-        console.error("Webhook failed:", err);
-        pool.query("UPDATE ai_content SET status = 'failed', error_message = $1 WHERE id = $2", [`Webhook: ${err.message}`, newId]);
-      });
-
-    const created = await pool.query("SELECT * FROM ai_content WHERE id = $1", [newId]);
-    const c = created.rows[0];
-    res.status(201).json({
-      id: c.id,
-      type: c.type,
-      status: c.status,
-      version: c.version,
-      basePillarId: c.base_pillar_id,
-      isCurrent: c.is_current,
-      keyword: c.keyword,
-      state: c.state,
+    const created = await transaction(pool,async c=>{
+      const {rows:[row]} = await c.query("SELECT * FROM ai_content WHERE id=$1 FOR UPDATE",[req.params.id]);
+      if (row?.type!=='pillar' || !row.is_current || row.status!=='published' || !row.wordpress_post_id)
+        throw Error('Start from the current published pillar.');
+      const base=row.base_pillar_id || row.id;
+      if ((await c.query('SELECT 1 FROM ai_content WHERE base_pillar_id=$1 AND version>$2',[base,row.version])).rowCount)
+        throw Error('Review the existing newer version first.');
+      const id='content_'+crypto.randomUUID();
+      await c.query(`INSERT INTO ai_content(id,type,status,keyword,state,base_pillar_id,version,is_current,legacy_wordpress_url,metadata)
+        VALUES($1,'pillar','queued',$2,$3,$4,$5,false,$6,$7)`,[id,row.keyword,row.state,base,row.version+1,row.wordpress_url,
+        {owner_facts:rowOwnerFacts(row),parentPostId:row.wordpress_post_id}]);
+      return enqueueArticle(c,id);
     });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+    res.status(201).json(created);
+  } catch(e) {res.status(409).json({error:e.message});}
 });
 
-// Promote a version to current.
-//
-// Real safety flow (preserves SEO URL of the original v1):
-//   1) Fetch new version's content from its WP draft post
-//   2) PATCH the v1 (current) WP post with new content  — same URL, same slug, SEO preserved
-//   3) Trash the v2 draft WP post (cleanup)
-//   4) Transaction: flip is_current to v2 in DB, copy v2's content URL onto v2's row's wordpress_url=v1's URL
-//
-// On any failure, rollback DB. WP changes are best-effort (we log + flag) — the v1 post
-// is only modified after we've fetched v2's content successfully.
-app.post("/api/ai-content/:id/set-current", async (req, res) => {
-  const { id } = req.params;
-  if (!process.env.DATABASE_URL) return res.status(501).json({ error: "DB required" });
-  const client = await pool.connect();
+app.post("/api/ai-content/:id/set-current", async (req,res) => {
+  if (!process.env.DATABASE_URL) return res.sendStatus(503);
   try {
-    const cur = await client.query("SELECT * FROM ai_content WHERE id = $1", [id]);
-    if (cur.rows.length === 0) { client.release(); return res.status(404).json({ error: "Not found" }); }
-    const newVer = cur.rows[0];
-    if (newVer.type !== "pillar") { client.release(); return res.status(400).json({ error: "Only pillars can be promoted" }); }
-    if (newVer.status !== "draft" && newVer.status !== "published") {
-      client.release();
-      return res.status(400).json({ error: `Cannot promote — version still ${newVer.status}` });
-    }
-
-    const basePillarId = newVer.base_pillar_id || newVer.id;
-
-    // Find the current v1 (or whichever is currently live)
-    const liveR = await client.query(
-      "SELECT * FROM ai_content WHERE base_pillar_id = $1 AND is_current = TRUE AND id <> $2",
-      [basePillarId, newVer.id]
-    );
-    const live = liveR.rows[0]; // may be undefined if no current set yet
-
-    // Step 1: pull v2 content from WP if v2 has a wp post
-    let v2Content = null;
-    let v2Title = null;
-    if (newVer.wordpress_post_id) {
-      try {
-        const wpResp = await fetch(`https://proswppp.com/wp-json/wp/v2/posts/${newVer.wordpress_post_id}?context=edit`, {
-          headers: { Authorization: `Basic ${Buffer.from(`${process.env.WP_USER || ''}:${process.env.WP_APP_PASSWORD || ''}`).toString("base64")}` },
-        });
-        if (wpResp.ok) {
-          const data = await wpResp.json();
-          v2Content = data?.content?.raw || data?.content?.rendered || null;
-          v2Title = data?.title?.raw || data?.title?.rendered || newVer.title;
-        }
-      } catch (e) {
-        console.warn(`Could not fetch v2 WP content (${newVer.wordpress_post_id}):`, e.message);
-      }
-    }
-
-    // Step 2: if there's a live post and we have v2 content, overwrite live post with v2's content
-    if (live && live.wordpress_post_id && v2Content) {
-      try {
-        const patchResp = await fetch(`https://proswppp.com/wp-json/wp/v2/posts/${live.wordpress_post_id}`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Basic ${Buffer.from(`${process.env.WP_USER || ''}:${process.env.WP_APP_PASSWORD || ''}`).toString("base64")}`,
-          },
-          body: JSON.stringify({ title: v2Title, content: v2Content, status: "publish" }),
-        });
-        if (!patchResp.ok) console.warn(`WP PATCH on v1 (${live.wordpress_post_id}) failed: ${patchResp.status}`);
-      } catch (e) {
-        console.warn("WP PATCH on v1 errored:", e.message);
-      }
-    }
-
-    // Step 3: trash the v2 draft post (cleanup)
-    if (newVer.wordpress_post_id && live?.wordpress_post_id && newVer.wordpress_post_id !== live.wordpress_post_id) {
-      try {
-        await fetch(`https://proswppp.com/wp-json/wp/v2/posts/${newVer.wordpress_post_id}?force=false`, {
-          method: "DELETE",
-          headers: { Authorization: `Basic ${Buffer.from(`${process.env.WP_USER || ''}:${process.env.WP_APP_PASSWORD || ''}`).toString("base64")}` },
-        });
-      } catch (e) {
-        console.warn("WP DELETE v2 draft errored:", e.message);
-      }
-    }
-
-    // Step 4: DB flip — atomic transaction
-    await client.query("BEGIN");
-    await client.query("UPDATE ai_content SET is_current = FALSE, updated_at = NOW() WHERE base_pillar_id = $1", [basePillarId]);
-    // v2 inherits v1's URL/post_id (the live SEO URL), saves v2's draft URL as legacy_wordpress_url for audit
-    if (live && live.wordpress_post_id) {
-      await client.query(
-        `UPDATE ai_content SET is_current = TRUE,
-                                wordpress_post_id = $1,
-                                wordpress_url = $2,
-                                legacy_wordpress_url = $3,
-                                status = 'published',
-                                published_at = NOW(),
-                                updated_at = NOW()
-         WHERE id = $4`,
-        [live.wordpress_post_id, live.wordpress_url, newVer.wordpress_url || null, newVer.id]
-      );
-    } else {
-      await client.query("UPDATE ai_content SET is_current = TRUE, updated_at = NOW() WHERE id = $1", [newVer.id]);
-    }
-    await client.query("COMMIT");
-    client.release();
-    res.json({ ok: true, id, version: newVer.version, basePillarId, demoted: live?.id, preserved_url: live?.wordpress_url });
-  } catch (err) {
-    try { await client.query("ROLLBACK"); } catch {}
-    client.release();
-    res.status(500).json({ error: err.message });
-  }
+    await transaction(pool, async c=>{
+      const {rows} = await c.query(`SELECT * FROM ai_content WHERE type='pillar' AND base_pillar_id=
+        (SELECT base_pillar_id FROM ai_content WHERE id=$1) ORDER BY id FOR UPDATE`,[req.params.id]);
+      const draft=rows.find(r=>r.id===req.params.id && !r.is_current);
+      const live=rows.filter(r=>r.is_current);
+      if (!draft || live.length!==1) throw Error('Check the current and draft versions.');
+      await promoteWordpress(live[0],draft);
+      await c.query("UPDATE ai_content SET is_current=false,updated_at=now() WHERE id=$1",[live[0].id]);
+      await c.query(`UPDATE ai_content SET is_current=true, legacy_wordpress_url=wordpress_url,
+        wordpress_post_id=$1,wordpress_url=$2,status='published',published_at=now(),updated_at=now()
+        WHERE id=$3`,[live[0].wordpress_post_id,live[0].wordpress_url,draft.id]);
+    });
+    res.json({ok:true,id:req.params.id});
+  } catch(e) {res.status(409).json({error:e.message});}
 });
 
 // ============================================================================
@@ -6970,16 +6746,11 @@ app.post("/api/seo-ideas/:id/approve", express.json(), async (req, res) => {
       [newId, id]
     );
 
-    await client.query("COMMIT");
-
-    // Optional fire-and-forget kickoff to existing /generate flow
     if (kickoffNow) {
-      fetch(`${RAILWAY_PUBLIC_URL}/api/ai-content/${newId}/generate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: req.headers.authorization || "" },
-      }).catch((err) => console.error("Kickoff failed:", err));
+      const queued=await enqueueArticle(client,newId);
+      if (queued.error) throw Error(queued.error);
     }
-
+    await client.query("COMMIT");
     res.json({ ok: true, contentId: newId, type: finalType, state: finalState, keyword: finalKeyword, kickedOff: !!kickoffNow });
   } catch (err) {
     try { await client.query("ROLLBACK"); } catch {}
@@ -7029,7 +6800,7 @@ app.post("/api/leads/upload", upload.single("file"), async (req, res) => {
   try {
     const result = await pool.query(
       `INSERT INTO lead_import_jobs (filename, uploaded_by, status, kind) VALUES ($1, $2, 'uploaded', $3) RETURNING id`,
-      [req.file.originalname, req.body.uploaded_by || null, kind]
+      [req.file.originalname, req.body.uploaded_by || null, normalized.source==="bid-aggregator" ? "bid_sheet" : kind]
     );
     jobId = result.rows[0].id;
   } catch (err) {
@@ -7204,7 +6975,7 @@ app.post("/api/leads/upload/rows/persist", express.json({ limit: "10mb" }), asyn
            SET raw_data = EXCLUDED.raw_data,
                cleaned_data = COALESCE(EXCLUDED.cleaned_data, lead_import_rows.cleaned_data),
                status = COALESCE($5, lead_import_rows.status),
-               updated_at = NOW()`,
+               updated_at = NOW() WHERE lead_import_rows.status IN ('pending','cleaned')`,
         [job_id, row_index, raw_data, cleaned_data || null, status || null]
       );
     }
@@ -7214,7 +6985,14 @@ app.post("/api/leads/upload/rows/persist", express.json({ limit: "10mb" }), asyn
   }
 });
 
-// Add unique index for upsert (job_id, row_index)
+app.get("/api/leads/upload/:job_id/bids", async (req,res)=>{
+  try {
+    const groups=await bidReview(pool,req.params.job_id);
+    res.set('Cache-Control','no-store').json({groups,token:reviewToken(groups)});
+  }
+  catch(e) { res.status(503).json({error:"Bid review unavailable"}); }
+});
+
 app.get("/api/leads/upload/:job_id/rows", async (req, res) => {
   if (!process.env.DATABASE_URL) return res.status(503).json({ error: "Database required" });
 
@@ -7255,6 +7033,7 @@ app.get("/api/leads/upload/:job_id/rows", async (req, res) => {
       where.push(
         `(coalesce(cleaned_data->>'Project Title','') ILIKE $${params.length}
          OR coalesce(raw_data->>'Project Title','') ILIKE $${params.length}
+         OR concat_ws(' ',raw_data->>'Name',raw_data->>'Winning Bidder',raw_data->>'Email',cleaned_data->>'Email') ILIKE $${params.length}
          OR coalesce(raw_data->>'City','') ILIKE $${params.length}
          OR coalesce(raw_data->>'State','') ILIKE $${params.length})`
       );
@@ -7318,6 +7097,7 @@ app.patch("/api/leads/upload/:job_id/rows/:row_id", express.json({ limit: "100kb
       if (req.body.import_action === 'complete') return res.json(await completeImportRow(pool,input));
       return res.status(400).json({error:'Invalid import action'});
     }
+    if (status && !['cleaned','rejected'].includes(status)) return res.sendStatus(400);
     const fields = ["updated_at = NOW()"];
     const params = [];
     if (cleaned_data) { params.push(cleaned_data); fields.push(`cleaned_data = $${params.length}`); }
@@ -7325,7 +7105,8 @@ app.patch("/api/leads/upload/:job_id/rows/:row_id", express.json({ limit: "100kb
     params.push(req.params.row_id, req.params.job_id);
     const result = await pool.query(
       `UPDATE lead_import_rows SET ${fields.join(", ")}
-       WHERE id = $${params.length - 1} AND job_id = $${params.length} RETURNING *`,
+       WHERE id = $${params.length - 1} AND job_id = $${params.length}
+         AND status IN ('cleaned','rejected') RETURNING *`,
       params
     );
     if (!result.rows.length) return res.status(404).json({ error: "Row not found" });
@@ -7341,16 +7122,7 @@ app.post("/api/leads/upload/:job_id/approve", async (req, res) => {
   if (!process.env.DATABASE_URL) return res.status(503).json({ error: "Database required" });
   const jobId = req.params.job_id;
   try {
-    // Mark cleaned rows as approved
-    await pool.query(
-      `UPDATE lead_import_rows SET status = 'approved', updated_at = NOW()
-       WHERE job_id = $1 AND status = 'cleaned'`,
-      [jobId]
-    );
-    await pool.query(
-      `UPDATE lead_import_jobs SET status = 'uploading', updated_at = NOW() WHERE id = $1`,
-      [jobId]
-    );
+    await transaction(pool,c=>approveImport(c,jobId,req.body?.reviewed));
 
     // Fire n8n upload webhook
     const uploadWebhookUrl = "https://proswppp.app.n8n.cloud/webhook/lead-import-pipedrive-push";
@@ -7364,17 +7136,17 @@ app.post("/api/leads/upload/:job_id/approve", async (req, res) => {
         rows_endpoint: `${RAILWAY_PUBLIC_URL}/api/leads/upload/${jobId}/rows?callback_secret=${encodeURIComponent(N8N_CALLBACK_SECRET)}`,
         rows_patch_url_template: `${RAILWAY_PUBLIC_URL}/api/leads/upload/${jobId}/rows/{row_id}?callback_secret=${encodeURIComponent(N8N_CALLBACK_SECRET)}`,
       }),
-    }).catch((err) => {
+    }).then(r=>{if(!r.ok) throw Error("HTTP "+r.status);}).catch((err) => {
       console.error("[lead-import] approve webhook fire failed:", err.message);
       pool.query(
-        `UPDATE lead_import_jobs SET status='error', error_message=$1, updated_at=NOW() WHERE id=$2`,
+        `UPDATE lead_import_jobs SET status='error', error_message=$1, updated_at=NOW() WHERE id=$2 AND status='uploading'`,
         [`approve webhook failed: ${err.message}`, jobId]
       ).catch(() => {});
     });
 
     res.json({ ok: true });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
@@ -7807,20 +7579,13 @@ setInterval(async () => {
   }
 }, 24 * 60 * 60 * 1000);
 
-// AI Content — timeout stuck "generating" items after 10 minutes
-setInterval(async () => {
-  if (!process.env.DATABASE_URL) return;
-  try {
-    const result = await pool.query(
-      "UPDATE ai_content SET status = 'failed', error_message = 'Generation timed out after 10 minutes', updated_at = NOW() WHERE status = 'generating' AND updated_at < NOW() - INTERVAL '10 minutes'"
-    );
-    if (result.rowCount > 0) {
-      console.log(`Timed out ${result.rowCount} stuck generating articles.`);
-    }
-  } catch (err) {
-    console.error("AI content timeout error:", err);
-  }
-}, 60 * 1000); // Check every minute
+if (process.env.DATABASE_URL) {
+  setInterval(()=>runWriter(pool, dispatchArticle).catch(e=>console.error('Article writer:',e.message)),15000);
+  setInterval(async()=>{
+    try { await syncPublicArticles(pool,await fetchPublishedWordpressPosts()); }
+    catch(e) { console.error('WordPress publication check:',e.message); }
+  }, 24*60*60*1000);
+}
 
 // Brevo Nurture lane routes (inherit the /api/sdr/* JWT + basic-auth perimeter above).
 // MUST be registered before the SPA catch-all below, or authenticated GETs to these

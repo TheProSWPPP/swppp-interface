@@ -147,7 +147,7 @@ export default function AIContentList({
 
   const queuedSelected = selectedIds.filter((id) => {
     const item = allItems.find((i) => i.id === id);
-    return item && (item.status === "queued" || item.status === "failed");
+    return item && !item.writerHold && (item.status === "queued" || item.status === "failed");
   });
 
   const SortHeader = ({ label, field }: { label: string; field: SortKey }) => (
@@ -349,7 +349,7 @@ export default function AIContentList({
                   <td className="p-3">
                     <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border", statusColors[item.status])}>
                       {item.status === "generating" && <span className="h-1.5 w-1.5 rounded-full bg-brand-500 animate-pulse mr-1" />}
-                      {item.status}
+                      {item.status === "failed" && item.writerHold ? "Check WordPress" : item.status === "queued" && item.writerHold ? item.writerHold : item.status}
                     </span>
                   </td>
                   <td className="p-3 text-right text-slate-500 tabular-nums">
@@ -360,7 +360,7 @@ export default function AIContentList({
                   </td>
                   <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
                     <div className="flex items-center justify-end gap-1.5">
-                      {(item.status === "queued" || item.status === "failed") && (
+                      {!item.writerHold && (item.status === "queued" || item.status === "failed") && (
                         <button
                           onClick={() => onGenerate(item.id)}
                           title={item.status === "failed" ? "Retry — runs the AI writer again" : "Generate this article — AI writes it and pushes a draft to WordPress (~2-5 min)"}

@@ -87,6 +87,7 @@ export type ContentType = "spoke" | "pillar" | "comparison";
 export type ContentStatus = "queued" | "generating" | "draft" | "published" | "failed";
 
 export interface AIContentItem {
+  writerHold?: string | null;
   id: string;
   type: ContentType;
   status: ContentStatus;

@@ -1,3 +1,4 @@
+import {sdrFetch} from "../../lib/sdrApi";
 import { useEffect, useMemo, useState } from "react";
 import ReactQuill from "react-quill-new";
 import "react-quill-new/dist/quill.snow.css";
@@ -19,6 +20,14 @@ export default function MsgpCopyView({
   pushToast?: (m: string, k?: "success" | "error") => void;
   sendingActive?: boolean;
 }) {
+  const [review,setReview]=useState<{groups:{key:string,permits:string[],flags:string[]}[],unresolved:string[]}|null>(null);
+  const reviewLists=async()=>{
+    setBusy(true);
+    setReview(null);
+    try { setReview(await sdrFetch("/api/sdr/nurture/renewal-review")); }
+    catch { pushToast?.("Could not check the lists. Sign in as an SDR admin and try again.","error"); }
+    finally { setBusy(false); }
+  };
   const [tpl, setTpl] = useState<MsgpTemplate | null>(null);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
@@ -52,11 +61,11 @@ export default function MsgpCopyView({
   const save = async () => {
     setBusy(true);
     try {
-      const { template } = await putMsgpTemplate(subject, body);
+      const { template } = await putMsgpTemplate(subject, body, tpl);
       setTpl(template);
       pushToast?.("Copy saved", "success");
-    } catch {
-      pushToast?.("Failed to save copy", "error");
+    } catch (e) {
+      pushToast?.(e instanceof Error ? e.message : "Failed to save copy", "error");
     } finally {
       setBusy(false);
     }
@@ -79,8 +88,8 @@ export default function MsgpCopyView({
     <div className="space-y-3">
       {/* Sending status banner */}
       {sendingActive ? (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
-          Permit sending is ON. Edits saved here apply to future MSGP emails.
+        <div className="rounded-xl border border-emerald-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          The permit engine is on. TXR050000 sending is held for review across Brevo and .co.
         </div>
       ) : (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -88,6 +97,23 @@ export default function MsgpCopyView({
         </div>
       )}
 
+      <p className="text-sm text-slate-700">Check facility coverage and contact permissions first. The November deadline was extended to <a className="underline" target="_blank" rel="noreferrer" href="https://www.tceq.texas.gov/downloads/agency/responses/msgp-txr050000-renewal-deadline-extension-10282026.pdf">December 28, 2026</a>. Old copy is blocked.</p>
+      <div className="space-y-2 rounded-xl border border-slate-200 p-4 text-sm">
+        <button type="button" className="font-semibold text-brand-700 underline" disabled={busy} onClick={reviewLists}>Compare Brevo and .co operators</button>
+        {review && <>
+          <p>{review.groups.length} operators · {review.groups.filter(g=>g.flags.includes('Prior .co enrollment')).length} also in .co · {review.unresolved.length} unmatched permits · All held</p>
+          <details><summary>Review operator history</summary>
+            <div className="max-h-60 overflow-auto divide-y">
+              {review.groups.map(g=><p key={g.key} className="py-2"><strong>{g.permits.join(', ')}</strong> · {g.flags.join(' · ')}</p>)}
+            </div>
+          </details>
+          <details><summary>Unmatched permits</summary><p className="max-h-40 overflow-auto">{review.unresolved.join(', ')}</p></details>
+        </>}
+      </div>
+      <button type="button" className="text-sm font-semibold text-brand-700 underline" disabled={!loaded || busy} onClick={()=>{
+        setSubject("Does {{operator}} still need help with its Texas stormwater renewal?");
+        setBody("<p>Hi {{first_name}},</p><p>Has your team already renewed {{permit}}? TCEQ extended the TXR050000 renewal deadline to December 28, 2026.</p><p>If the filing is still open, we can review what remains and help with the renewal. Would you like us to check?</p><p>{{signature}}</p>");
+      }}>Load suggested renewal copy for review</button>
       {/* Subject */}
       <div>
         <label className="text-xs font-semibold uppercase tracking-wide text-slate-500">Subject</label>
