@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import type { AIContentItem, ContentType } from "../data";
 import { CONTENT_SCOPES, NATIONWIDE, defaultPillarKeyword } from "../data";
 import { cn } from "../utils";
@@ -78,7 +78,7 @@ export default function AIContentList({
         const matches =
           item.keyword.toLowerCase().includes(q) ||
           item.title?.toLowerCase().includes(q) ||
-          item.state?.toLowerCase().includes(q);
+          item.state?.toLowerCase().includes(q) || String(item.wordpressPostId || "").includes(q);
         if (!matches) return false;
       }
       if (filterType && item.type !== filterType) return false;
@@ -105,6 +105,11 @@ export default function AIContentList({
 
     return result;
   }, [items, search, filterType, filterStatus, filterState, sortKey, sortDir]);
+
+  useEffect(()=>{
+    const visible=new Set(filtered.map(i=>i.id));
+    setSelectedIds(ids=>ids.every(id=>visible.has(id))?ids:ids.filter(id=>visible.has(id)));
+  },[filtered]);
 
   const uniqueStates = useMemo(() => {
     const states = new Set(allItems.map((i) => i.state).filter(Boolean));
@@ -160,7 +165,7 @@ export default function AIContentList({
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap gap-2 items-center justify-between">
         <p className="text-sm text-slate-500">
           {filtered.length} article{filtered.length !== 1 ? "s" : ""}
           {filterState && ` in ${filterState}`}
@@ -283,7 +288,7 @@ export default function AIContentList({
         </select>
         <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white">
           <option value="">All Status</option>
-          <option value="queued">Queued</option>
+          <option value="queued">Unstarted or waiting</option>
           <option value="generating">Generating</option>
           <option value="draft">Draft</option>
           <option value="published">Published</option>
@@ -349,7 +354,7 @@ export default function AIContentList({
                   <td className="p-3">
                     <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border", statusColors[item.status])}>
                       {item.status === "generating" && <span className="h-1.5 w-1.5 rounded-full bg-brand-500 animate-pulse mr-1" />}
-                      {item.status === "failed" && item.writerHold ? "Check WordPress" : item.status === "queued" && item.writerHold ? item.writerHold : item.status}
+                      {item.status === "failed" && item.writerHold ? "Check WordPress" : item.status === "queued" && item.writerHold ? item.writerHold : item.status==="queued" ? "Not started" : item.status}
                     </span>
                   </td>
                   <td className="p-3 text-right text-slate-500 tabular-nums">

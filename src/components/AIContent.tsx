@@ -1,5 +1,6 @@
+import {ArticleReview, type Section} from "./ArticleReview";
 import { SuiteBanner } from "./SuiteBanner";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import type { AIContentItem } from "../data";
 import { US_STATES, NATIONWIDE } from "../data";
 import AIContentList from "./AIContentList";
@@ -11,9 +12,7 @@ import {
   AlertCircle,
   RotateCcw,
   ListOrdered,
-  Loader2,
   FileEdit,
-  CheckCircle2,
   AlertTriangle,
   Map,
   Sparkles,
@@ -34,7 +33,7 @@ interface Stats {
   states: Record<string, { pillar: number; spoke: number; comparison: number; total: number }>;
 }
 
-type ViewMode = "states" | "list" | "ideas";
+type ViewMode = "review" | "states" | "list" | "ideas";
 
 export default function AIContent() {
   const [items, setItems] = useState<AIContentItem[]>([]);
@@ -45,11 +44,17 @@ export default function AIContent() {
   const [selectedItem, setSelectedItem] = useState<AIContentItem | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  const [viewMode, setViewMode] = useState<ViewMode>("list");
+  const [viewMode, setViewMode] = useState<ViewMode>("review");
+  const [section,setSection]=useState<Section>("draft");
+  const [search,setSearch]=useState("");
+  const [pendingIdeas,setPendingIdeas]=useState<number|null>(null);
+  const [lastRead,setLastRead]=useState<Date|null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("");
   const { toasts, push, dismiss } = useToasts();
 
+  const revision = useRef(0);
   const fetchData = useCallback(async () => {
+    const request = ++revision.current;
     try {
       const [itemsRes, statsRes] = await Promise.all([
         fetch("/api/ai-content", { credentials: "include" }),
@@ -59,35 +64,38 @@ export default function AIContent() {
         throw new Error(`HTTP ${itemsRes.status}/${statsRes.status}`);
       const itemsData = await itemsRes.json();
       const statsData = await statsRes.json();
+      if(request !== revision.current) return;
       setItems(Array.isArray(itemsData) ? itemsData : []);
       setStats(statsData);
+      setLastRead(new Date());
       setLoadError(false);
-      if (selectedItem) {
-        const updated = itemsData.find((i: AIContentItem) => i.id === selectedItem.id);
-        if (updated) setSelectedItem(updated);
-      }
+      setSelectedItem(current=>current ? itemsData.find((i:AIContentItem)=>i.id===current.id) ?? null : null);
     } catch (err) {
+      if(request !== revision.current) return;
       console.error("Failed to fetch AI content:", err);
       setLoadError(true);
     } finally {
-      setIsLoading(false);
+      if(request === revision.current) setIsLoading(false);
     }
-  }, [selectedItem]);
-
-  // Opening the page only reads. Checking the website writes to the library, so it runs
-  // only when someone presses "Check website for changes" (it used to run on every open
-  // and every 5 minutes while the page was open).
-  useEffect(() => {
-    fetchData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    const hasGenerating = items.some((i) => i.status === "generating" || i.writerHold === "Waiting for writer");
-    if (!hasGenerating) return;
-    const interval = setInterval(fetchData, 10000);
-    return () => clearInterval(interval);
-  }, [items, fetchData]);
+  // Reads only. The website import remains an explicit staff action.
+  useEffect(()=>{
+    const abort = new AbortController();
+    fetch("/api/seo-ideas?status=pending",{credentials:"include",signal:abort.signal})
+      .then(r=>r.ok?r.json():null).then(rows=>{if(!abort.signal.aborted) setPendingIdeas(Array.isArray(rows)?rows.length:null);})
+      .catch(()=>{if(!abort.signal.aborted) setPendingIdeas(null);});
+    return ()=>abort.abort();
+  }, [viewMode]);
+
+  const busy=items.some(i=>i.status==="generating" || (i.status==="queued" && i.metadata?.writer?.state==="pending"));
+  useEffect(()=>{
+    void fetchData();
+    const timer=setInterval(()=>{if(!document.hidden) void fetchData();},busy?10000:60000);
+    const refresh=()=>{if(!document.hidden) void fetchData();};
+    document.addEventListener("visibilitychange",refresh);
+    return ()=>{clearInterval(timer);document.removeEventListener("visibilitychange",refresh);};
+  }, [busy,fetchData]);
 
   const [syncing, setSyncing] = useState(false);
   const handleImportWP = async () => {
@@ -285,112 +293,47 @@ export default function AIContent() {
     );
   }
 
-  const statCards = [
-    { key: "queued", label: "Queued", icon: ListOrdered, color: "blue", count: stats.queued, spin: false },
-    { key: "generating", label: "Generating", icon: Loader2, color: "indigo", count: stats.generating, spin: true },
-    { key: "draft", label: "Drafts", icon: FileEdit, color: "amber", count: stats.draft, spin: false },
-    { key: "published", label: "Published", icon: CheckCircle2, color: "green", count: stats.published, spin: false },
-    { key: "failed", label: "Failed", icon: AlertTriangle, color: "red", count: stats.failed, spin: false },
+  const writing=items.filter(i=>i.status==="generating").length;
+  const waiting=items.filter(i=>i.status==="queued" && i.metadata?.writer?.state==="pending").length;
+  const tabs=[
+    {id:"review",label:"Review",icon:FileEdit},
+    {id:"list",label:"All articles",icon:ListOrdered},
+    {id:"ideas",label:"Ideas",icon:Sparkles},
+    {id:"states",label:"States",icon:Map},
   ] as const;
-
-  const colorMap: Record<string, { bg: string; text: string }> = {
-    blue: { bg: "bg-blue-50", text: "text-blue-600" },
-    indigo: { bg: "bg-brand-50", text: "text-brand-600" },
-    amber: { bg: "bg-amber-50", text: "text-amber-600" },
-    green: { bg: "bg-green-50", text: "text-green-600" },
-    red: { bg: "bg-red-50", text: "text-red-600" },
-  };
-
   return (
-    <div className="space-y-6">
-      <SuiteBanner title="AI Content">Review article drafts and track publishing by state.</SuiteBanner>
-      {/* Stat Cards — clickable */}
-      <div className="workspace-status-strip grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {statCards.map((card) => (
-          <button
-            key={card.key}
-            aria-pressed={statusFilter === card.key}
-            onClick={() => {
-              if (statusFilter === card.key) {
-                setStatusFilter("");
-              } else {
-                setStatusFilter(card.key);
-                setViewMode("list");
-              }
-            }}
-            className={cn(
-              "bg-white overflow-hidden rounded-xl border shadow-sm p-4 flex items-center gap-3 transition-all duration-200 text-left",
-              statusFilter === card.key
-                ? "border-brand-500 ring-1 ring-brand-500 shadow-brand-100"
-                : "border-gray-200 hover:shadow-md hover:-translate-y-0.5"
-            )}
-          >
-            <div className={cn("h-10 w-10 rounded-lg flex items-center justify-center", colorMap[card.color].bg, colorMap[card.color].text)}>
-              <card.icon className={cn("h-5 w-5", card.spin && card.count > 0 && "animate-spin")} />
-            </div>
-            <div>
-              <p className="text-xs font-medium text-gray-500">{card.label}</p>
-              <p className="text-xl font-semibold text-gray-900">{card.count}</p>
-            </div>
-          </button>
-        ))}
-      </div>
-
-      {/* View Toggle + Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1 bg-slate-100 rounded-xl p-1">
-          <button
-            onClick={() => { setViewMode("states"); setStatusFilter(""); }}
-            className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all",
-              viewMode === "states" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
-            )}
-          >
-            <Map className="h-4 w-4" />
-            States
-          </button>
-          <button
-            onClick={() => setViewMode("list")}
-            className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all",
-              viewMode === "list" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
-            )}
-          >
-            <ListOrdered className="h-4 w-4" />
-            All Articles
-          </button>
-          <button
-            onClick={() => { setViewMode("ideas"); setStatusFilter(""); }}
-            className={cn(
-              "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-semibold transition-all",
-              viewMode === "ideas" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
-            )}
-          >
-            <Sparkles className="h-4 w-4" />
-            Ideas
+    <div className="space-y-5">
+      <SuiteBanner title="AI Content" actions={
+        <button type="button" className="workspace-button flex items-center gap-2 text-sm font-semibold" onClick={()=>void fetchData()}>
+          <RefreshCw size={16}/> Refresh list
+        </button>
+      }>
+        <span role="status">{loadError ? "Refresh failed. Showing saved results." :
+          writing ? `${writing} writing now · ${waiting} waiting` :
+          waiting ? `${waiting} waiting to start` : "Writer idle · No requests waiting"}</span>
+        {lastRead && ` · Checked ${lastRead.toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}`}
+      </SuiteBanner>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav className="flex flex-wrap items-center gap-1" aria-label="Article views">
+          {tabs.map(t=><button type="button" key={t.id} aria-pressed={viewMode===t.id}
+            onClick={()=>{setViewMode(t.id);setStatusFilter("");}}
+            className={cn("flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-semibold",viewMode===t.id?"bg-white text-brand-700 shadow-sm ring-1 ring-slate-200":"text-slate-600 hover:bg-white")}>
+            <t.icon size={16}/>{t.label}
+            {t.id==="ideas" && viewMode!=="ideas" && pendingIdeas!==null && <span className="text-xs text-brand-700">{pendingIdeas} pending</span>}
+          </button>)}
+        </nav>
+        <div className="flex items-center flex-wrap gap-3">
+          {statusFilter && <button type="button" className="text-sm underline" onClick={()=>setStatusFilter("")}>Clear filter</button>}
+          <button type="button" disabled={syncing} onClick={handleImportWP}
+            title="Import public posts and update their status in this library"
+            className="text-sm font-semibold text-brand-700 inline-flex gap-2 items-center px-2">
+            <RefreshCw size={15} className={syncing?"animate-spin":""}/>{syncing?"Checking website…":"Sync published posts"}
           </button>
         </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleImportWP}
-            disabled={syncing}
-            title="Looks for articles published, changed or removed on proswppp.com and updates this list"
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-600 shadow-sm hover:bg-slate-50 disabled:opacity-60"
-          >
-            <RefreshCw className={cn("h-4 w-4", syncing && "animate-spin")} />
-            {syncing ? "Checking website…" : "Check website for changes"}
-          </button>
-          {statusFilter && (
-            <button
-              onClick={() => setStatusFilter("")}
-              className="text-xs text-slate-500 hover:text-slate-700 underline"
-            >
-              Clear filter
-            </button>
-          )}
-        </div>
       </div>
+      {viewMode==="review" && <ArticleReview items={items} section={section} onSection={setSection}
+        search={search} onSearch={setSearch} onSelect={setSelectedItem} />}
+      {viewMode==="ideas" && <p className="text-sm text-slate-600">These are topic suggestions. Approving a topic adds it to the article list. Choose the writing option to create a draft.</p>}
 
       {/* State Dashboard */}
       {viewMode === "states" && !statusFilter && (
@@ -410,7 +353,7 @@ export default function AIContent() {
 
       {/* Article List */}
       {viewMode !== "ideas" && (viewMode === "list" || statusFilter) && (
-        <AIContentList
+        <AIContentList key={statusFilter}
           items={filteredItems}
           allItems={items}
           statesWithPillar={statesWithPillar}

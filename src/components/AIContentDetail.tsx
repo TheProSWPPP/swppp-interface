@@ -127,11 +127,11 @@ export default function AIContentDetail({
   return (
     <div className="space-y-4">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap gap-2 items-center justify-between">
         <button onClick={onBack} className="flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-900 transition-colors">
           <ArrowLeft className="h-4 w-4" /> Back
         </button>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {isPillar && item.isCurrent && item.status === "published" && (
             <button onClick={handleNewVersion} disabled={versionAction === "creating"}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-brand-600 bg-brand-50 hover:bg-brand-100 transition-colors disabled:opacity-50">
@@ -152,10 +152,10 @@ export default function AIContentDetail({
               <ExternalLink className="h-3.5 w-3.5" /> Open in WP
             </a>
           )}
-          <button onClick={() => { onDelete(item.id); onBack(); }}
+          {!(item.writerHold && ["queued","failed","generating"].includes(item.status)) && <button onClick={() => { onDelete(item.id); }}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 transition-colors">
             <Trash2 className="h-3.5 w-3.5" />
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -289,13 +289,12 @@ export default function AIContentDetail({
               </div>
             </div>
           )}
-          {item.status === "failed" && (
+          {item.status === "failed" && !item.writerHold && (
             <div className="flex items-start gap-2 p-3 bg-amber-50 rounded-xl border border-amber-100">
               <Info className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-amber-900">Generation failed</p>
-                <p className="text-xs text-amber-800">{item.writerHold || "Review the error before retrying."}
-                  {item.writerHold && <a className="block text-xs underline" target="_blank" rel="noreferrer" href={`https://proswppp.com/wp-admin/edit.php?s=${encodeURIComponent(item.keyword)}`}>Search WordPress</a>}</p>
+                <p className="text-xs text-amber-800">Review the error before retrying.</p>
               </div>
             </div>
           )}
@@ -396,14 +395,24 @@ export default function AIContentDetail({
 
         {/* Right: Content Preview (2/3 width) */}
         <div className="lg:col-span-2">
-          {item.wordpressUrl && item.wordpressPostId ? (
+          {item.status==="failed" && item.writerHold ? (
+            <div className="bg-white rounded-xl border border-amber-200 p-6 space-y-3">
+              <h3 className="font-semibold text-lg text-slate-900">Check saved work in WordPress</h3>
+              <p>{item.writerHold}</p>
+              <p className="text-sm">Writing is paused for this article. Check for an existing draft before creating a replacement.</p>
+              <a className="inline-flex items-center gap-2 font-semibold text-brand-700 underline" target="_blank" rel="noreferrer"
+                href={item.wordpressPostId?`https://proswppp.com/wp-admin/post.php?post=${item.wordpressPostId}&action=edit`:`https://proswppp.com/wp-admin/edit.php?s=${encodeURIComponent(item.keyword)}`}>
+                {item.wordpressPostId?`Check post #${item.wordpressPostId}`:"Search WordPress"} <ExternalLink size={16}/>
+              </a>
+            </div>
+          ) : item.wordpressUrl && item.wordpressPostId ? (
             <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden h-full flex flex-col items-center justify-center p-8">
               <ExternalLink className="h-10 w-10 text-brand-300 mb-4" />
               <p className="text-sm font-semibold text-slate-700 mb-1">Article ready in WordPress</p>
               <p className="text-xs text-slate-400 mb-5 text-center max-w-xs">
                 {item.status === "draft" ? "This draft needs to be previewed in WordPress where you're logged in." : "View the published article on the live site."}
               </p>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <a href={item.wordpressUrl} target="_blank" rel="noopener noreferrer"
                   className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white bg-brand-600 hover:bg-brand-700 transition-colors">
                   <ExternalLink className="h-4 w-4" />
@@ -423,7 +432,7 @@ export default function AIContentDetail({
               <div className="text-center text-slate-400">
                 <FileEdit className="h-8 w-8 mx-auto mb-2 opacity-40" />
                 <p className="text-sm">No content yet</p>
-                <p className="text-xs mt-1">Generate the article to see a preview</p>
+                <p className="text-xs mt-1">{item.status==="generating" || item.writerHold ? "A preview appears when the draft is saved." : "Generate the article to see a preview"}</p>
               </div>
             </div>
           )}
