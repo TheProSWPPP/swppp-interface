@@ -4,6 +4,9 @@ import ReactQuill from "react-quill-new";
 import "react-quill-new/dist/quill.snow.css";
 import { getMsgpTemplate, putMsgpTemplate, createMsgpSequence, type MsgpTemplate } from "../../lib/permitApi";
 
+const renewalDeadline = "February 9, 2027";
+const guidance = "https://www.tceq.texas.gov/permitting/stormwater/industrial";
+
 const MERGE_TAGS = [
   { label: "First name", token: "{{first_name}}" },
   { label: "Operator",   token: "{{operator}}" },
@@ -97,7 +100,11 @@ export default function MsgpCopyView({
         </div>
       )}
 
-      <p className="text-sm text-slate-700">Check facility coverage and contact permissions first. The November deadline was extended to <a className="underline" target="_blank" rel="noreferrer" href="https://www.tceq.texas.gov/downloads/agency/responses/msgp-txr050000-renewal-deadline-extension-10282026.pdf">December 28, 2026</a>. Old copy is blocked.</p>
+      <div className="space-y-1 text-sm text-slate-700">
+        <p><strong>TXR050000 renewal deadline · {renewalDeadline}</strong> · <a className="underline" target="_blank" rel="noreferrer" href={guidance}>Check current TCEQ guidance</a></p>
+        <p>Check for an existing filing and confirm whether the site needs an NOI or a No Exposure Certification. Verify permission and choose one contact per operator across both lists.</p>
+        <p>All renewal outreach is on hold. Loading the draft below only changes this editor.</p>
+      </div>
       <div className="space-y-2 rounded-xl border border-slate-200 p-4 text-sm">
         <button type="button" className="font-semibold text-brand-700 underline" disabled={busy} onClick={reviewLists}>Compare Brevo and .co operators</button>
         {review && <>
@@ -111,8 +118,8 @@ export default function MsgpCopyView({
         </>}
       </div>
       <button type="button" className="text-sm font-semibold text-brand-700 underline" disabled={!loaded || busy} onClick={()=>{
-        setSubject("Does {{operator}} still need help with its Texas stormwater renewal?");
-        setBody("<p>Hi {{first_name}},</p><p>Has your team already renewed {{permit}}? TCEQ extended the TXR050000 renewal deadline to December 28, 2026.</p><p>If the filing is still open, we can review what remains and help with the renewal. Would you like us to check?</p><p>{{signature}}</p>");
+        setSubject("Texas stormwater renewal for {{operator}}");
+        setBody(`<p>Hi {{first_name}},</p><p>Has your team already filed the renewal for {{permit}}?</p><p>TCEQ lists ${renewalDeadline} as the TXR050000 renewal deadline. If you still need help, reply with the site name and we can review what remains and quote the work.</p><p>{{signature}}</p>`);
       }}>Load suggested renewal copy for review</button>
       {/* Subject */}
       <div>
