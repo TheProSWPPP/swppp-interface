@@ -1,6 +1,6 @@
 import { SuiteBanner } from "./SuiteBanner";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Upload, CheckCircle2, AlertCircle, Loader2, FileText, Trash2 } from "lucide-react";
+import { ShieldCheck, Upload, CheckCircle2, AlertCircle, Loader2, FileText, Trash2 } from "lucide-react";
 import {
   uploadLeadsCsv,
   type UploadResult,
@@ -48,7 +48,7 @@ const UPLOAD_ZONES: { kind: LeadUploadKind; title: string; hint: string }[] = [
   {
     kind: "bid_sheet",
     title: "Bid invites upload",
-    hint: "One CSV per platform tab (BuildingConnected, ConstructConnect, iSqFt, Other) with a Platform column: BC, CC, ISQFT or Other. These contacts never get cold emails.",
+    hint: "Upload one CSV at a time. Separate exports and combined files both work. Use one row per bid and the same email for each contact.",
   },
 ];
 
@@ -222,6 +222,10 @@ export default function LeadUpload() {
   const onDrop = (e: React.DragEvent, kind: LeadUploadKind) => {
     e.preventDefault();
     setDragOver(null);
+    if (e.dataTransfer.files.length > 1) {
+      setError("Drop one CSV at a time. No files were uploaded.");
+      return;
+    }
     const file = e.dataTransfer.files[0];
     if (file) startUpload(file, kind);
   };
@@ -260,7 +264,7 @@ export default function LeadUpload() {
             onDragLeave={() => setDragOver(null)}
             onClick={() => fileInputRefs.current[zone.kind]?.click()}
             className={cn(
-              "border-2 border-dashed rounded-2xl p-8 text-center transition cursor-pointer",
+              "flex flex-col items-center justify-center border-2 border-dashed rounded-2xl p-5 sm:p-7 text-center transition cursor-pointer focus-visible:outline-2 focus-visible:outline-brand-600",
               dragOver === zone.kind ? "border-brand-500 bg-brand-50" : "border-slate-300 hover:border-slate-400 bg-white",
               isUploading && "pointer-events-none opacity-60",
             )}
@@ -281,7 +285,22 @@ export default function LeadUpload() {
             <div className="text-base font-medium text-slate-700">
               {isUploading ? "Uploading..." : zone.title}
             </div>
-            <div className="text-sm text-slate-500 mt-1">{zone.hint}</div>
+            <div className="text-sm text-slate-600 mt-1">{zone.hint}</div>
+            {zone.kind === "bid_sheet" && (
+              <div className="mt-4 w-full text-left text-sm">
+                <p className="font-medium text-slate-700">Set the Platform column on each row</p>
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {[["BC", "BuildingConnected"], ["CC", "ConstructConnect"], ["ISQFT", "iSqFt"], ["Other", "Other platforms"]].map(([code, name]) =>
+                    <span key={code} className="flex flex-wrap items-center gap-2 text-slate-700">
+                      <code className="rounded bg-brand-50 px-2 py-1 text-xs font-semibold text-brand-800">{code}</code>{name}
+                    </span>)}
+                </div>
+                <div className="mt-4 flex gap-2 rounded-xl bg-emerald-50 p-3 text-emerald-900">
+                  <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+                  <div><strong>Uploading sends no emails.</strong> Review bids by contact before approving the import to Pipedrive. Bid invites stay out of cold outreach.</div>
+                </div>
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -294,7 +313,7 @@ export default function LeadUpload() {
 
       {activeJob && (
         <div className="mt-6">
-          {mapping?.source === "bid-aggregator" && (
+          {mapping?.job_id === activeJob.id && mapping.source === "bid-aggregator" && (
             <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
               <div className="font-semibold">Read as a bid invites sheet</div>
               <div className="mt-1">
@@ -323,7 +342,7 @@ export default function LeadUpload() {
               ))}
             </div>
           )}
-          {mapping?.source === "unknown" && (
+          {mapping?.job_id === activeJob.id && mapping.source === "unknown" && (
             <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
               <div className="font-semibold">Column names not recognised</div>
               <div className="mt-1">

@@ -17,8 +17,12 @@ it("offers two separate upload entry points before a job is selected", () => {
   expect(html).toContain("Bid invites upload");
   expect(html).toContain('data-upload-kind="project_list"');
   expect(html).toContain('data-upload-kind="bid_sheet"');
-  expect(html).toContain("These contacts never get cold emails.");
-  expect(html).toContain("a Platform column: BC, CC, ISQFT or Other");
+  expect(html).toContain("Uploading sends no emails.");
+  expect(html).toContain("Separate exports and combined files both work");
+  expect(html).toContain("Set the Platform column on each row");
+  for (const [code,name] of [["BC","BuildingConnected"],["CC","ConstructConnect"],["ISQFT","iSqFt"],["Other","Other platforms"]])
+    expect(html).toContain(`>${code}</code>${name}`);
+  expect(html).toContain("Review bids by contact");
   expect(html).not.toContain("Upload project list");
   expect(html).not.toContain("Upload bid sheet");
   expect(html).not.toContain("Recorded import results");

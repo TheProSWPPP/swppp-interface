@@ -195,7 +195,7 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
       {isBid && <section className="mb-4 rounded-xl border border-brand-200 bg-brand-50 p-4 text-sm">
         <h3 className="font-semibold">Bid follow-up by contact</h3>
         <p className="my-2">{bids ? `${bids.length} contacts in this file` : 'Checking other files…'} · Staff follow-up only. This app sends no automatic bid emails.</p>
-        <p className="mb-2">Review all projects together. Reject repeat rows in the table before uploading. Other files appear for reference.</p>
+        <p className="mb-2">Keep each distinct project, even when the contact repeats. Reject duplicate bids in the table. Other files appear for reference.</p>
         <div className="max-h-64 overflow-auto divide-y divide-slate-200 rounded-lg bg-white">
           {bids?.filter(g=>!debouncedSearch || JSON.stringify(g).toLowerCase().includes(debouncedSearch.toLowerCase())).map((g,i)=>
             <details className="p-3 break-words" key={i}>
