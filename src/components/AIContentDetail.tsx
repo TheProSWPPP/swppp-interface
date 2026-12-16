@@ -1,3 +1,4 @@
+import { articleStage, articleLabels, articleLink, matchingPublishedArticle, articleNote } from "./articleStatus";
 import { useState, useEffect } from "react";
 import type { AIContentItem, PillarVersion } from "../data";
 import { CONTENT_SCOPES, NATIONWIDE } from "../data";
@@ -58,10 +59,15 @@ export default function AIContentDetail({
   const [versionLoading, setVersionLoading] = useState(false);
   const [versionAction, setVersionAction] = useState<string | null>(null);
 
-  const isEditable = !item.writerHold && (item.status === "queued" || item.status === "failed");
+  const stage = articleStage(item);
+  const link = articleLink(item,stage);
+  const note = articleNote(item,stage);
+  const match = matchingPublishedArticle(item, allItems);
+  const isEditable = stage === "topic" || stage === "failed";
   const isPillar = item.type === "pillar";
 
   const pillar = item.pillarId ? allItems.find((i) => i.id === item.pillarId) : null;
+  const pillarLink = pillar && articleLink(pillar);
   const spokes = item.type === "pillar" ? allItems.filter((i) => i.pillarId === item.id) : [];
 
   // Versions are scoped to this pillar's own lineage — a scope (Nationwide especially)
@@ -146,10 +152,10 @@ export default function AIContentDetail({
               <PlayCircle className="h-4 w-4" /> {item.status === "failed" ? "Retry generation" : "Generate article"}
             </button>
           )}
-          {item.wordpressUrl && (
-            <a href={item.wordpressUrl} target="_blank" rel="noopener noreferrer"
+          {link && (
+            <a href={link.href} target="_blank" rel="noopener noreferrer"
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-brand-600 bg-brand-50 hover:bg-brand-100 transition-colors">
-              <ExternalLink className="h-3.5 w-3.5" /> Open in WP
+              <ExternalLink className="h-3.5 w-3.5" /> {link.label}
             </a>
           )}
           {!(item.writerHold && ["queued","failed","generating"].includes(item.status)) && <button onClick={() => { onDelete(item.id); }}
@@ -170,7 +176,7 @@ export default function AIContentDetail({
               </span>
               <span className={cn("rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border", statusColors[item.status])}>
                 {item.status === "generating" && <span className="inline-block h-1.5 w-1.5 rounded-full bg-brand-500 animate-pulse mr-1" />}
-                {item.status}
+                {articleLabels[stage]}
               </span>
             </div>
 
@@ -242,30 +248,12 @@ export default function AIContentDetail({
 
           {/* What happens next? — contextual help */}
           {item.status === "queued" && item.writerHold && <p role="status">{item.writerHold}</p>}
-          {item.status === "queued" && !item.writerHold && (
+          {stage === "topic" && (
             <div className="flex items-start gap-2 p-3 bg-blue-50 rounded-xl border border-blue-100">
               <Info className="h-4 w-4 text-blue-600 flex-shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-blue-900">Ready to generate</p>
                 <p className="text-xs text-blue-800">Click <span className="font-semibold">Generate article</span> to start. AI writes the full article (~2-5 min), uploads images, and creates a WordPress draft. You'll see the status change to "Generating" then "Draft" when done.</p>
-              </div>
-            </div>
-          )}
-          {item.status === "draft" && !isPillar && (
-            <div className="flex items-start gap-2 p-3 bg-blue-50 rounded-xl border border-blue-100">
-              <Info className="h-4 w-4 text-blue-600 flex-shrink-0 mt-0.5" />
-              <div className="space-y-1">
-                <p className="text-xs font-semibold text-blue-900">Draft ready in WordPress</p>
-                <p className="text-xs text-blue-800">Open the saved draft in WordPress to review or edit it.</p>
-              </div>
-            </div>
-          )}
-          {item.status === "draft" && isPillar && (
-            <div className="flex items-start gap-2 p-3 bg-blue-50 rounded-xl border border-blue-100">
-              <Info className="h-4 w-4 text-blue-600 flex-shrink-0 mt-0.5" />
-              <div className="space-y-1">
-                <p className="text-xs font-semibold text-blue-900">Pillar draft ready</p>
-                <p className="text-xs text-blue-800">Review this draft in WordPress before publishing it.</p>
               </div>
             </div>
           )}
@@ -326,8 +314,8 @@ export default function AIContentDetail({
                 <p className="text-xs font-semibold text-slate-900">Linked Pillar</p>
               </div>
               <p className="text-xs text-slate-700">{pillar.keyword}</p>
-              {pillar.wordpressUrl && (
-                <a href={pillar.wordpressUrl} target="_blank" rel="noopener noreferrer" className="text-[10px] text-brand-600 hover:underline">View in WP</a>
+              {pillarLink && (
+                <a href={pillarLink.href} target="_blank" rel="noopener noreferrer" className="text-[10px] text-brand-600 hover:underline">{pillarLink.label}</a>
               )}
             </div>
           )}
@@ -340,17 +328,20 @@ export default function AIContentDetail({
                 <p className="text-xs font-semibold text-slate-900">Versions ({versions.length})</p>
               </div>
               <div className="space-y-1.5">
-                {versions.map((v) => (
+                {versions.map((v) => {
+                  const versionItem = allItems.find(a=>a.id===v.id);
+                  const versionStage = versionItem && articleStage(versionItem);
+                  return (
                   <div key={v.id} className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0 flex-1">
                       <span className={cn(
                         "rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase border flex-shrink-0",
                         v.isCurrent ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-slate-100 text-slate-600 border-slate-200"
                       )}>v{v.version}{v.isCurrent ? " · current" : ""}</span>
-                      <span className={cn("rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase border flex-shrink-0", statusColors[v.status])}>{v.status}</span>
+                      <span className={cn("rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase border flex-shrink-0", statusColors[v.status])}>{versionStage ? articleLabels[versionStage] : v.status}</span>
                       {v.generatedAt && <span className="text-[10px] text-slate-400 truncate">{new Date(v.generatedAt).toLocaleDateString()}</span>}
                     </div>
-                    {!v.isCurrent && v.status === "draft" && (
+                    {!v.isCurrent && versionStage === "draft" && v.status === "draft" && (
                       <button
                         onClick={() => handleSetCurrent(v.id)}
                         disabled={versionAction === v.id}
@@ -360,7 +351,7 @@ export default function AIContentDetail({
                       </button>
                     )}
                   </div>
-                ))}
+                );})}
               </div>
               {versionLoading && <p className="text-[10px] text-slate-400 mt-1">Loading…</p>}
             </div>
@@ -377,7 +368,7 @@ export default function AIContentDetail({
                 {spokes.map((s) => (
                   <div key={s.id} className="flex items-center justify-between">
                     <span className="text-xs text-slate-700 truncate">{s.keyword}</span>
-                    <span className={cn("rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase border", statusColors[s.status])}>{s.status}</span>
+                    <span className={cn("rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase border", statusColors[s.status])}>{articleLabels[articleStage(s)]}</span>
                   </div>
                 ))}
               </div>
@@ -395,47 +386,25 @@ export default function AIContentDetail({
 
         {/* Right: Content Preview (2/3 width) */}
         <div className="lg:col-span-2">
-          {item.status==="failed" && item.writerHold ? (
-            <div className="bg-white rounded-xl border border-amber-200 p-6 space-y-3">
-              <h3 className="font-semibold text-lg text-slate-900">Check saved work in WordPress</h3>
-              <p>{item.writerHold}</p>
-              <p className="text-sm">Writing is paused for this article. Check for an existing draft before creating a replacement.</p>
-              <a className="inline-flex items-center gap-2 font-semibold text-brand-700 underline" target="_blank" rel="noreferrer"
-                href={item.wordpressPostId?`https://proswppp.com/wp-admin/post.php?post=${item.wordpressPostId}&action=edit`:`https://proswppp.com/wp-admin/edit.php?s=${encodeURIComponent(item.keyword)}`}>
-                {item.wordpressPostId?`Check post #${item.wordpressPostId}`:"Search WordPress"} <ExternalLink size={16}/>
-              </a>
-            </div>
-          ) : item.wordpressUrl && item.wordpressPostId ? (
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden h-full flex flex-col items-center justify-center p-8">
-              <ExternalLink className="h-10 w-10 text-brand-300 mb-4" />
-              <p className="text-sm font-semibold text-slate-700 mb-1">Article ready in WordPress</p>
-              <p className="text-xs text-slate-400 mb-5 text-center max-w-xs">
-                {item.status === "draft" ? "This draft needs to be previewed in WordPress where you're logged in." : "View the published article on the live site."}
-              </p>
-              <div className="flex flex-wrap items-center gap-3">
-                <a href={item.wordpressUrl} target="_blank" rel="noopener noreferrer"
-                  className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white bg-brand-600 hover:bg-brand-700 transition-colors">
-                  <ExternalLink className="h-4 w-4" />
-                  {item.status === "draft" ? "Preview in WordPress" : "View Article"}
-                </a>
-                {item.wordpressPostId && (
-                  <a href={`https://proswppp.com/wp-admin/post.php?post=${item.wordpressPostId}&action=edit`} target="_blank" rel="noopener noreferrer"
-                    className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 transition-colors">
-                    <FileEdit className="h-4 w-4" />
-                    Edit in WP
-                  </a>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm flex items-center justify-center h-64 lg:h-full">
-              <div className="text-center text-slate-400">
-                <FileEdit className="h-8 w-8 mx-auto mb-2 opacity-40" />
-                <p className="text-sm">No content yet</p>
-                <p className="text-xs mt-1">{item.status==="generating" || item.writerHold ? "A preview appears when the draft is saved." : "Generate the article to see a preview"}</p>
-              </div>
-            </div>
-          )}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm flex flex-col gap-3 items-center justify-center p-8 text-center min-h-64">
+            <FileEdit size={32} className="text-brand-600" aria-hidden/>
+            <h3 className="text-lg font-semibold text-slate-900">{articleLabels[stage]}</h3>
+            {note && <p className="text-sm text-slate-700 max-w-md">{note}</p>}
+            {stage === "draft" && <p className="text-sm text-slate-600">Sign in to WordPress to open the editor and preview the draft.</p>}
+            {stage === "topic" && <p className="text-sm text-slate-600">Choose Generate article when the brief is ready.</p>}
+            {item.wordpressCheck && <p className="text-xs text-slate-500">WordPress check · {new Date(item.wordpressCheck.checkedAt).toLocaleDateString("en-US",{timeZone:"UTC",dateStyle:"medium"})}</p>}
+            {match && <p className="text-sm text-slate-700">
+              Published post #{match.wordpressPostId} has the same title.{" "}
+              <a href={match.wordpressUrl} target="_blank" rel="noopener noreferrer" className="text-brand-700 underline">Compare article</a>
+            </p>}
+            {link && <a href={link.href} target="_blank" rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700">
+              {link.label} <ExternalLink size={16}/>
+            </a>}
+            {stage === "published" && item.wordpressPostId && link?.label === "View article" && <a
+              href={`https://proswppp.com/wp-admin/post.php?post=${item.wordpressPostId}&action=edit`}
+              target="_blank" rel="noopener noreferrer" className="text-sm text-brand-700 underline">Edit in WordPress</a>}
+          </div>
         </div>
       </div>
     </div>

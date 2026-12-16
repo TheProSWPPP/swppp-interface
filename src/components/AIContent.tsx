@@ -1,4 +1,3 @@
-import {ArticleReview, type Section} from "./ArticleReview";
 import { SuiteBanner } from "./SuiteBanner";
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { AIContentItem } from "../data";
@@ -12,7 +11,6 @@ import {
   AlertCircle,
   RotateCcw,
   ListOrdered,
-  FileEdit,
   AlertTriangle,
   Map,
   Sparkles,
@@ -33,7 +31,7 @@ interface Stats {
   states: Record<string, { pillar: number; spoke: number; comparison: number; total: number }>;
 }
 
-type ViewMode = "review" | "states" | "list" | "ideas";
+type ViewMode = "states" | "list" | "ideas";
 
 export default function AIContent() {
   const [items, setItems] = useState<AIContentItem[]>([]);
@@ -44,9 +42,7 @@ export default function AIContent() {
   const [selectedItem, setSelectedItem] = useState<AIContentItem | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  const [viewMode, setViewMode] = useState<ViewMode>("review");
-  const [section,setSection]=useState<Section>("draft");
-  const [search,setSearch]=useState("");
+  const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [pendingIdeas,setPendingIdeas]=useState<number|null>(null);
   const [lastRead,setLastRead]=useState<Date|null>(null);
   const [statusFilter, setStatusFilter] = useState<string>("");
@@ -149,6 +145,7 @@ export default function AIContent() {
   };
 
   const handleDelete = async (id: string) => {
+    if (!confirm("Remove this record from the article list? The WordPress post will stay on the website.")) return;
     try {
       const res = await fetch(`/api/ai-content/${id}`, { method: "DELETE", credentials: "include" });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -161,6 +158,7 @@ export default function AIContent() {
   };
 
   const handleBulkDelete = async (ids: string[]) => {
+    if (!confirm(`Remove ${ids.length} selected records from the article list? WordPress posts will stay on the website.`)) return;
     try {
       const res = await fetch("/api/ai-content/delete-bulk", {
         method: "POST",
@@ -270,15 +268,7 @@ export default function AIContent() {
   const pillars = items.filter((i) => i.type === "pillar");
   const statesWithPillar = new Set(pillars.map((p) => p.state).filter(Boolean));
 
-  // Filter items by status or state
-  const filteredItems = statusFilter
-    ? statusFilter.startsWith("state:")
-      ? items.filter((i) => i.state === statusFilter.slice(6))
-      : items.filter((i) => i.status === statusFilter)
-    : items;
-
-  if (selectedItem) {
-    return (
+  const detail = selectedItem && (
       <div className="space-y-8">
         <AIContentDetail
           item={selectedItem}
@@ -288,21 +278,20 @@ export default function AIContent() {
           onDelete={handleDelete}
           onUpdate={handleUpdate}
         />
-        <ToastStack toasts={toasts} dismiss={dismiss} />
       </div>
     );
-  }
 
   const writing=items.filter(i=>i.status==="generating").length;
   const waiting=items.filter(i=>i.status==="queued" && i.metadata?.writer?.state==="pending").length;
   const tabs=[
-    {id:"review",label:"Review",icon:FileEdit},
     {id:"list",label:"All articles",icon:ListOrdered},
     {id:"ideas",label:"Ideas",icon:Sparkles},
     {id:"states",label:"States",icon:Map},
   ] as const;
   return (
-    <div className="space-y-5">
+    <>
+    {detail}
+    <div hidden={!!selectedItem} className="space-y-5">
       <SuiteBanner title="AI Content" actions={
         <button type="button" className="workspace-button flex items-center gap-2 text-sm font-semibold" onClick={()=>void fetchData()}>
           <RefreshCw size={16}/> Refresh list
@@ -331,8 +320,6 @@ export default function AIContent() {
           </button>
         </div>
       </div>
-      {viewMode==="review" && <ArticleReview items={items} section={section} onSection={setSection}
-        search={search} onSearch={setSearch} onSelect={setSelectedItem} />}
       {viewMode==="ideas" && <p className="text-sm text-slate-600">These are topic suggestions. Approving a topic adds it to the article list. Choose the writing option to create a draft.</p>}
 
       {/* State Dashboard */}
@@ -354,14 +341,13 @@ export default function AIContent() {
       {/* Article List */}
       {viewMode !== "ideas" && (viewMode === "list" || statusFilter) && (
         <AIContentList key={statusFilter}
-          items={filteredItems}
+          items={items}
           allItems={items}
           statesWithPillar={statesWithPillar}
           statusFilter={statusFilter}
           onSelect={setSelectedItem}
           onCreate={handleCreate}
           onBulkDelete={handleBulkDelete}
-          onGenerate={handleGenerate}
           onBulkGenerate={handleBulkGenerate}
         />
       )}
@@ -369,8 +355,9 @@ export default function AIContent() {
       {/* SEO Ideas (Phase 5) */}
       {viewMode === "ideas" && <SeoIdeas onConverted={fetchData} />}
 
-      <ToastStack toasts={toasts} dismiss={dismiss} />
     </div>
+    <ToastStack toasts={toasts} dismiss={dismiss} />
+    </>
   );
 }
 

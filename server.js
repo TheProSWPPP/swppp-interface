@@ -6,6 +6,7 @@ import { registerCivilReview } from "./lib/civilReview.js";
 import {generationPayload} from './lib/documentValues.js';
 import {ensureContactLookups,registerImportContactLookup,lookupMessages} from './lib/importContactLookup.js';
 import {ensureImportReceipts,claimImportRow,completeImportRow,finalizeImportJob} from './lib/leadImportReceipts.js';
+import {wordpressCheck} from './lib/wpPrivateInventory.js';
 import {fetchPublishedWordpressPosts} from './lib/wpPublishedInventory.js';
 import {stripGenerationMetadata,projectGenerationView,updateProject,mergeProjectPatch,mergePlanAnalysis,recordGenerationDispatchFailure,registerGenerationResultRoute,callbackSecretValid} from './lib/projectGenerationResults.js';
 import { projectListSummary } from './lib/projectListView.js';
@@ -6035,6 +6036,7 @@ app.get("/api/ai-content", async (req, res) => {
       wordCount: r.word_count,
       pillarId: r.pillar_id,
       wordpressPostId: r.wordpress_post_id,
+      wordpressCheck: wordpressCheck(r),
       wordpressUrl: r.wordpress_url,
       n8nExecutionId: r.n8n_execution_id,
       errorMessage: r.error_message,

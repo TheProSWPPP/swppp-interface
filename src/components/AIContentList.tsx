@@ -14,12 +14,18 @@ import {
   ArrowUpDown,
 } from "lucide-react";
 
-const statusColors: Record<string, string> = {
-  queued: "bg-blue-50 text-blue-700 border-blue-200",
+import { articleStage, articleLabels, articleLink, matchingPublishedArticle, articleNote, type ArticleStage } from "./articleStatus";
+
+const statusColors: Record<ArticleStage, string> = {
+  topic: "bg-slate-50 text-slate-700 border-slate-200",
+  waiting: "bg-blue-50 text-blue-700 border-blue-200",
   generating: "bg-brand-50 text-brand-700 border-brand-200",
-  draft: "bg-amber-50 text-amber-700 border-amber-200",
+  draft: "bg-amber-50 text-amber-800 border-amber-200",
+  scheduled: "bg-indigo-50 text-indigo-700 border-indigo-200",
   published: "bg-green-50 text-green-700 border-green-200",
-  failed: "bg-red-50 text-red-700 border-red-200",
+  check: "bg-orange-50 text-orange-800 border-orange-200",
+  trash: "bg-slate-100 text-slate-700 border-slate-200",
+  failed: "bg-red-50 text-red-600 border-red-200",
 };
 
 const typeColors: Record<string, string> = {
@@ -36,7 +42,6 @@ interface AIContentListProps {
   onSelect: (item: AIContentItem) => void;
   onCreate: (data: { type: string; keyword?: string; state?: string; pillarId?: string; ownerFacts?: string }) => void;
   onBulkDelete: (ids: string[]) => void;
-  onGenerate: (id: string) => void;
   onBulkGenerate: (ids: string[]) => void;
 }
 
@@ -51,7 +56,6 @@ export default function AIContentList({
   onSelect,
   onCreate,
   onBulkDelete,
-  onGenerate,
   onBulkGenerate,
 }: AIContentListProps) {
   const [search, setSearch] = useState("");
@@ -71,18 +75,25 @@ export default function AIContentList({
   const [newFacts, setNewFacts] = useState("");
   const [newState, setNewState] = useState("");
 
+  const stages = useMemo(() => new Map(items.map(item=>[item.id,articleStage(item)])),[items]);
+  const counts = useMemo(() => {
+    const totals = new Map<ArticleStage,number>();
+    for (const stage of stages.values()) totals.set(stage,(totals.get(stage) || 0)+1);
+    return totals;
+  },[stages]);
+  const checkedAt = items.find(i=>i.wordpressCheck)?.wordpressCheck?.checkedAt;
   const filtered = useMemo(() => {
     let result = items.filter((item) => {
       if (search) {
-        const q = search.toLowerCase();
+        const q = search.trim().toLowerCase();
         const matches =
           item.keyword.toLowerCase().includes(q) ||
-          item.title?.toLowerCase().includes(q) ||
+          displayTitle(item.title || "").toLowerCase().includes(q) ||
           item.state?.toLowerCase().includes(q) || String(item.wordpressPostId || "").includes(q);
         if (!matches) return false;
       }
       if (filterType && item.type !== filterType) return false;
-      if (filterStatus && item.status !== filterStatus) return false;
+      if (filterStatus && stages.get(item.id) !== filterStatus) return false;
       if (filterState && item.state !== filterState) return false;
       return true;
     });
@@ -94,7 +105,7 @@ export default function AIContentList({
         case "keyword": aVal = (a.title || a.keyword).toLowerCase(); bVal = (b.title || b.keyword).toLowerCase(); break;
         case "type": aVal = a.type; bVal = b.type; break;
         case "state": aVal = a.state || ""; bVal = b.state || ""; break;
-        case "status": aVal = a.status; bVal = b.status; break;
+        case "status": aVal = stages.get(a.id); bVal = stages.get(b.id); break;
         case "wordCount": aVal = a.wordCount || 0; bVal = b.wordCount || 0; break;
         case "createdAt": aVal = a.createdAt; bVal = b.createdAt; break;
       }
@@ -104,7 +115,7 @@ export default function AIContentList({
     });
 
     return result;
-  }, [items, search, filterType, filterStatus, filterState, sortKey, sortDir]);
+  }, [items, stages, search, filterType, filterStatus, filterState, sortKey, sortDir]);
 
   useEffect(()=>{
     const visible=new Set(filtered.map(i=>i.id));
@@ -152,7 +163,7 @@ export default function AIContentList({
 
   const queuedSelected = selectedIds.filter((id) => {
     const item = allItems.find((i) => i.id === id);
-    return item && !item.writerHold && (item.status === "queued" || item.status === "failed");
+    return item && ["topic","failed"].includes(articleStage(item));
   });
 
   const SortHeader = ({ label, field }: { label: string; field: SortKey }) => (
@@ -169,7 +180,6 @@ export default function AIContentList({
         <p className="text-sm text-slate-500">
           {filtered.length} article{filtered.length !== 1 ? "s" : ""}
           {filterState && ` in ${filterState}`}
-          {statusFilter && !statusFilter.startsWith("state:") && ` — ${statusFilter}`}
         </p>
         <div className="flex items-center gap-2">
           {queuedSelected.length > 0 && (
@@ -273,29 +283,26 @@ export default function AIContentList({
       </AnimatePresence>
 
       {/* Filters */}
-      <div className="flex items-center gap-2">
-        <div className="relative flex-1 max-w-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-52">
           <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
-          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search..."
+          <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search all articles" placeholder="Title, keyword, state or post ID"
             className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-slate-200 text-sm" />
           {search && <button aria-label="Clear article search" onClick={() => setSearch("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400"><X className="h-3.5 w-3.5" /></button>}
         </div>
-        <select value={filterType} onChange={(e) => setFilterType(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white">
+        <select aria-label="Article type" value={filterType} onChange={(e) => setFilterType(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white">
           <option value="">All Types</option>
           <option value="spoke">Spoke</option>
           <option value="pillar">Pillar</option>
           <option value="comparison">Comparison</option>
         </select>
-        <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white">
-          <option value="">All Status</option>
-          <option value="queued">Unstarted or waiting</option>
-          <option value="generating">Generating</option>
-          <option value="draft">Draft</option>
-          <option value="published">Published</option>
-          <option value="failed">Failed</option>
+        <select aria-label="Article status" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white">
+          <option value="">All statuses ({items.length})</option>
+          {(Object.keys(articleLabels) as ArticleStage[]).map(stage=>
+            <option key={stage} value={stage}>{articleLabels[stage]} ({counts.get(stage)||0})</option>)}
         </select>
         {uniqueStates.length > 0 && (
-          <select value={filterState} onChange={(e) => setFilterState(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white">
+          <select aria-label="Article state" value={filterState} onChange={(e) => setFilterState(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white">
             <option value="">All States</option>
             {uniqueStates.map((s) => (
               <option key={s} value={s!}>{s === NATIONWIDE ? "Nationwide (no state)" : s}</option>
@@ -304,88 +311,66 @@ export default function AIContentList({
         )}
       </div>
 
+      {checkedAt && <p className="text-xs text-slate-600">Private WordPress records checked {new Date(checkedAt).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric",timeZone:"UTC"})}. Sign in to WordPress to edit drafts.</p>}
       {/* Table */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-        <table className="w-full min-w-[720px] text-sm">
-          <thead>
+        <table className="w-full text-sm max-md:block">
+          <thead className="max-md:sr-only">
             <tr className="border-b border-slate-100">
               <th className="w-10 p-3">
                 <input type="checkbox" aria-label="Select all articles" checked={allFilteredSelected && filtered.length > 0} onChange={toggleAll}
                   className="h-3.5 w-3.5 rounded border-slate-300 text-brand-600" />
               </th>
-              <th className="text-left p-3"><SortHeader label="Title / Keyword" field="keyword" /></th>
+              <th className="text-left p-3"><div className="flex flex-wrap gap-3"><SortHeader label="Title" field="keyword" /><SortHeader label="Created" field="createdAt" /></div></th>
               <th className="text-left p-3 w-24"><SortHeader label="Type" field="type" /></th>
               <th className="text-left p-3 w-32"><SortHeader label="State" field="state" /></th>
               <th className="text-left p-3 w-28"><SortHeader label="Status" field="status" /></th>
               <th className="text-right p-3 w-20"><SortHeader label="Words" field="wordCount" /></th>
-              <th className="text-left p-3 w-28"><SortHeader label="Created" field="createdAt" /></th>
-              <th className="text-right p-3 w-28">Actions</th>
+              <th className="text-right p-3 w-40">Actions</th>
             </tr>
           </thead>
-          <tbody>
-            <AnimatePresence mode="popLayout">
-              {filtered.map((item) => (
-                <motion.tr
-                  key={item.id}
-                  layout
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  onClick={() => onSelect(item)}
-                  className={cn(
-                    "border-b border-slate-50 cursor-pointer transition-colors",
-                    selectedIds.includes(item.id) ? "bg-brand-50/50" : "hover:bg-slate-50"
-                  )}
-                >
+          <tbody className="max-md:block">
+            {filtered.map(item => {
+              const stage = stages.get(item.id)!;
+              const note = articleNote(item,stage);
+              const link = articleLink(item,stage);
+              const title = displayTitle(item.title || item.keyword);
+              return <tr key={item.id} onClick={() => onSelect(item)}
+                  className={cn("border-b border-slate-100 cursor-pointer max-md:grid max-md:grid-cols-[auto_1fr_auto] max-md:items-center max-md:p-3 max-md:gap-y-2",
+                    selectedIds.includes(item.id) ? "bg-brand-50/50" : "hover:bg-slate-50")}>
                   <td className="p-3" onClick={(e) => e.stopPropagation()}>
                     <input type="checkbox" aria-label={`Select ${displayTitle(item.title || item.keyword)}`} checked={selectedIds.includes(item.id)} onChange={() => toggleSelect(item.id)}
                       className="h-3.5 w-3.5 rounded border-slate-300 text-brand-600" />
                   </td>
-                  <td className="p-3">
-                    <p className="font-medium text-slate-900 truncate max-w-md">{displayTitle(item.title || item.keyword)}</p>
-                    {item.title && <p className="text-xs text-slate-400 truncate max-w-md">{item.keyword}</p>}
+                  <td className="p-3 max-md:col-span-2 max-md:p-0">
+                    <button type="button" className="text-left font-semibold text-slate-900 hover:underline [overflow-wrap:anywhere]"
+                      onClick={e=>{e.stopPropagation();onSelect(item);}}>{title}</button>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {item.wordpressPostId && <span>WP #{item.wordpressPostId} · </span>}
+                      <span className="md:hidden">{item.type} · {item.state || "All states"} · </span>
+                      {new Date(item.createdAt).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}
+                    </p>
+                    {note && <p className="mt-1 text-xs text-slate-600">{note}</p>}
+                    {matchingPublishedArticle(item, allItems) && <p className="mt-1 text-xs text-brand-700">Possible title match in details</p>}
                   </td>
-                  <td className="p-3">
-                    <span className={cn("inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border", typeColors[item.type])}>
-                      {item.type}
-                    </span>
+                  <td className="p-3 max-md:hidden">
+                    <span className={cn("inline-flex rounded-full px-2 py-0.5 text-xs font-medium border",typeColors[item.type])}>{item.type}</span>
                   </td>
-                  <td className="p-3 text-slate-600">{item.state || "—"}</td>
-                  <td className="p-3">
-                    <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border", statusColors[item.status])}>
-                      {item.status === "generating" && <span className="h-1.5 w-1.5 rounded-full bg-brand-500 animate-pulse mr-1" />}
-                      {item.status === "failed" && item.writerHold ? "Check WordPress" : item.status === "queued" && item.writerHold ? item.writerHold : item.status==="queued" ? "Not started" : item.status}
-                    </span>
+                  <td className="p-3 text-slate-600 max-md:hidden">{item.state || "All states"}</td>
+                  <td className="p-3 max-md:col-span-2 max-md:p-0">
+                    <span className={cn("inline-flex rounded-full px-2.5 py-1 text-xs font-semibold border",statusColors[stage])}>{articleLabels[stage]}</span>
                   </td>
-                  <td className="p-3 text-right text-slate-500 tabular-nums">
-                    {item.wordCount ? item.wordCount.toLocaleString() : "—"}
+                  <td className="p-3 text-right text-slate-500 tabular-nums max-md:hidden">{item.wordCount?.toLocaleString() || " "}</td>
+                  <td className="p-3 text-right max-md:p-0" onClick={e=>e.stopPropagation()}>
+                    {link ? <a href={link.href} aria-label={link.label+" for "+title} target="_blank" rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-brand-50 px-3 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-100">
+                      {link.label}<ExternalLink size={14} aria-hidden/>
+                    </a> : <button type="button" onClick={()=>onSelect(item)} className="rounded-lg px-3 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-50">
+                      {stage==="topic" ? "View topic" : "Details"}
+                    </button>}
                   </td>
-                  <td className="p-3 text-xs text-slate-400 tabular-nums">
-                    {new Date(item.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "2-digit" })}
-                  </td>
-                  <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
-                    <div className="flex items-center justify-end gap-1.5">
-                      {!item.writerHold && (item.status === "queued" || item.status === "failed") && (
-                        <button
-                          onClick={() => onGenerate(item.id)}
-                          title={item.status === "failed" ? "Retry — runs the AI writer again" : "Generate this article — AI writes it and pushes a draft to WordPress (~2-5 min)"}
-                          className={cn("flex items-center gap-1 px-2 py-1 rounded text-[10px] font-bold text-white transition-colors",
-                            item.status === "failed" ? "bg-red-500 hover:bg-red-600" : "bg-brand-600 hover:bg-brand-700")}>
-                          <PlayCircle className="h-3 w-3" />
-                          <span>{item.status === "failed" ? "Retry" : "Generate"}</span>
-                        </button>
-                      )}
-                      {item.wordpressUrl && (
-                        <a href={item.wordpressUrl} target="_blank" rel="noopener noreferrer"
-                          className="px-2 py-1 rounded text-[10px] font-bold text-brand-600 bg-brand-50 hover:bg-brand-100 transition-colors">
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      )}
-                    </div>
-                  </td>
-                </motion.tr>
-              ))}
-            </AnimatePresence>
+                </tr>;
+            })}
           </tbody>
         </table>
 

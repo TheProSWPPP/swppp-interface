@@ -97,6 +97,7 @@ export interface AIContentItem {
   wordCount?: number;
   pillarId?: string;
   wordpressPostId?: number;
+  wordpressCheck?: { state: "draft" | "trash" | "unavailable" | "scheduled"; checkedAt: string; scheduledAt?: string };
   wordpressUrl?: string;
   n8nExecutionId?: string;
   errorMessage?: string;
