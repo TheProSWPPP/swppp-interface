@@ -4517,7 +4517,7 @@ function MailboxesView({ user }: { user: SdrUser }) {
                   )}
                 </div>
               </div>
-              {/* Emails delivered today (same count as the Dashboard), then new starts vs the warmup-ramped cap */}
+              {/* Emails delivered today (same count as the Dashboard), then shared daily capacity */}
               <div className="mb-2 rounded-lg bg-slate-50 px-3 py-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-slate-600">Emails sent today</span>
@@ -4525,7 +4525,7 @@ function MailboxesView({ user }: { user: SdrUser }) {
                 </div>
                 <div className="mb-2 text-[11px] text-slate-500">All steps sent by Apollo from this mailbox, same as the Dashboard.</div>
                 <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-600">{(m.bid_sent_today ?? 0) > 0 ? "New contacts and bid follow-ups today" : "New contacts started today"}</span>
+                  <span className="font-semibold text-slate-600">Daily capacity used</span>
                   <span className={cn("font-mono font-semibold", (m.sent_today ?? 0) >= (m.daily_cap ?? 0) ? "text-rose-600" : "text-slate-800")}>
                     {m.sent_today ?? 0} / {m.daily_cap ?? 0}
                   </span>
@@ -4536,6 +4536,9 @@ function MailboxesView({ user }: { user: SdrUser }) {
                     style={{ width: `${Math.min(100, ((m.sent_today ?? 0) / Math.max(1, m.daily_cap ?? 1)) * 100)}%` }}
                   />
                 </div>
+                <p className="mt-1 text-xs text-slate-500">
+                  Apollo follow-ups sent · {m.followups_today ?? 0} <span className="mx-1">/</span> Scheduled today · {m.scheduled_today ?? 0}
+                </p>
                 {(m.bid_sent_today ?? 0) > 0 && (
                   <div className="mt-1 text-[11px] text-slate-500">
                     Includes {m.bid_sent_today} bid invite follow-up{m.bid_sent_today === 1 ? "" : "s"}, which count against the same cap.

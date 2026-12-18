@@ -40,8 +40,9 @@ export interface SdrMailbox {
   signature_html: string | null;
   created_at: string;
   updated_at: string;
-  // What the daily cap counts today: new contacts the app started in a sequence plus bid
-  // invite follow-ups sent from Gmail (bid_sent_today, also shown on its own).
+  // Local starts, completed Apollo messages, pending reservations and bids.
+  followups_today?: number;
+  scheduled_today?: number;
   sent_today: number;
   cold_sent_today?: number;
   bid_sent_today?: number;

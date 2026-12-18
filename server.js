@@ -84,6 +84,8 @@ import {registerSdrDraftReplacementRoutes} from './lib/sdrDraftReplacement.js';
 import {prepareDraftCreation,commitDraftCreation,draftCreationOrigin} from "./lib/sdrDraftCreation.js";
 import { serializeDraft, checkViewedDraft, draftContextHash, draftConflict, mutateViewedDraft, refreshViewedDraft, recordDraftApproval, checkApprovedDraft, checkDraftSchedule } from "./lib/sdrDraftRevision.js";
 import { renderAllSteps, defaultSubject, SDR_TEMPLATES } from "./lib/sdrTemplates.js";
+import { startSpacingMonitor } from './lib/campaignSpacing.js';
+import { mailboxUsage } from './lib/mailboxBudget.js';
 import { registerNurtureRoutes } from "./lib/nurtureRoutes.js";
 import { registerPermitRoutes } from "./lib/permitRoutes.js";
 import { registerPermitExportRoutes } from "./lib/permitExportRoutes.js";
@@ -99,7 +101,7 @@ import { syncLeadState } from "./lib/pipedriveSync.js";
 import { runCompanySwap, companySwapEnabled, swapReady, releaseSettledSwapHolds } from "./lib/sdrCompanySwap.js";
 import { runStageFollowOn, stageFollowOnEnabled } from "./lib/sdrStageFollowOn.js";
 import { sweepSentOutreach } from "./lib/outreachSync.js";
-import { runBidInviteSequence, bidInviteConfig, liveRefusal as bidInviteLiveRefusal, liveSendBlock as bidInviteLiveSendBlock, bidInviteSentToday, bidInviteStatus,
+import { runBidInviteSequence, bidInviteConfig, liveRefusal as bidInviteLiveRefusal, liveSendBlock as bidInviteLiveSendBlock, bidInviteStatus,
   registerBidInviteExitHook, renderPreviewHtml as renderBidInvitePreview } from "./lib/bidInviteEngine.js";
 import { registerLinkedinExitHook } from "./lib/linkedinExitHook.js";
 import { runQuietConversationClock, createGeminiQuietDrafter } from "./lib/quietConversationClock.js";
@@ -599,29 +601,8 @@ const refusedSendTask = process.env.APOLLO_API_KEY
   ? ({ send }) => raiseRefusedSendTask(pool, { send }, { apollo: apolloClient, addActivity: (args) => pipedriveClient.addActivity(args) }) : null;
 const refusedSendNote = process.env.PIPEDRIVE_API_TOKEN ? ({ send }) => reportRefusedSend(pool, { send }, { raiseTask: refusedSendTask }) : null;
 
-// Shared per-mailbox daily send count (America/Chicago day). Sums SDR sends,
-// TXR050000/permit sends (permit_sends), and Gmail bid-invite follow-ups together.
 async function mailboxSentToday(mailboxId) {
-  const { rows } = await pool.query(
-    `SELECT count(*)::int n FROM sdr_sends
-      WHERE mailbox_id = $1
-        AND (sent_at AT TIME ZONE 'America/Chicago')::date = (now() AT TIME ZONE 'America/Chicago')::date`,
-    [mailboxId],
-  );
-  let permitCount = 0;
-  try {
-    const pRes = await pool.query(
-      `SELECT count(*)::int n FROM permit_sends
-        WHERE mailbox_id = $1
-          AND (sent_at AT TIME ZONE 'America/Chicago')::date = (now() AT TIME ZONE 'America/Chicago')::date`,
-      [mailboxId],
-    );
-    permitCount = pRes.rows[0]?.n || 0;
-  } catch (e) {
-    if (e?.code !== "42P01") throw e;
-  }
-  rows[0].n += permitCount;
-  return rows[0].n + await bidInviteSentToday(pool, mailboxId);
+  return (await mailboxUsage(pool, mailboxId)).used;
 }
 
 // Initial Database Schema Setup
@@ -2000,21 +1981,21 @@ app.get("/api/sdr/mailboxes", async (req, res) => {
     sql += ` ORDER BY email`;
     const { rows } = await pool.query(sql, params);
     // Attach the ramped daily cap + warmup day so the UI can show "3/5 sent today".
-    // sent_today is what the cap counts (mailboxSentToday): the shared sdr_sends log that the
-    // SDR and TXR050000/permit cold systems both draw from, plus bid invite follow-ups sent
-    // from Gmail (bid_sent_today, shown apart).
+    // Daily capacity includes known pending messages and completed follow-ups.
     // bounce_rate rides along so a mailbox that has been held back shows WHY, rather than
     // looking like the ramp arbitrarily stalled.
     const health = await mailboxBounceHealth(pool);
     const apolloLimits = await apolloDailyLimits();
-    const bidToday = new Map();
-    for (const m of rows) bidToday.set(m.id, await bidInviteSentToday(pool, m.id));
+    const budgets = new Map();
+    for (const m of rows) budgets.set(m.id, await mailboxUsage(pool, m.id));
     const mailboxes = rows.map((m) => {
       const h = health.get(m.id);
       return {
         ...m,
-        bid_sent_today: bidToday.get(m.id) || 0,
-        sent_today: (m.cold_sent_today || 0) + (bidToday.get(m.id) || 0),
+        bid_sent_today: budgets.get(m.id).bids,
+        sent_today: budgets.get(m.id).used,
+        scheduled_today: budgets.get(m.id).scheduled,
+        followups_today: budgets.get(m.id).followups,
         apollo_daily_limit: apolloLimits?.get(String(m.apollo_mailbox_id)) ?? null,
         daily_cap: dailyCap(m.warmup_started_at, { target: m.daily_send_limit, health: h }),
         warmup_day: rampDay(m.warmup_started_at),
@@ -7757,5 +7738,6 @@ app.get(/.*/, (req, res) => {
 });
 
 app.listen(port, () => {
+  if (pool && process.env.BREVO_API_KEY) startSpacingMonitor(pool);
   console.log(`Server running on port ${port}`);
 });
