@@ -1,4 +1,4 @@
-import { previewImportBids } from './lib/bidImportPreview.js';
+import { previewImportBids, sampleBids } from './lib/bidImportPreview.js';
 import { recentReplyEmails } from './lib/recentReply.js';
 import {ensureBidReview,bidReview,approveImport,reviewToken} from './lib/bidReview.js';
 import {articleHold, transaction, enqueueArticle, runWriter, promoteWordpress, syncPublicArticles} from './lib/articleQueue.js';
@@ -6992,15 +6992,20 @@ app.post("/api/leads/upload/rows/persist", express.json({ limit: "10mb" }), asyn
 app.get("/api/leads/upload/:job_id/bids", async (req,res)=>{
   try {
     const groups=await bidReview(pool,req.params.job_id);
+    const token = reviewToken(groups);
+    res.set('Cache-Control','no-store');
+    if (req.query.sample !== "1") return res.json({groups, token});
+    if (req.query.revision !== token) return res.status(409).json({error:"File changed. Reload the lead list."});
+    const sample = sampleBids(groups);
+    if (!sample.length) return res.json({groups:[],token});
     const replies = await recentReplyEmails(pool);
     let lookup;
-    if (groups.length && process.env.PIPEDRIVE_API_TOKEN && customerSuppressionEnabled()) {
-      // Read the company index once per preview. An unavailable index keeps follow-ups hidden.
+    if (process.env.PIPEDRIVE_API_TOKEN && customerSuppressionEnabled()) {
       const index = await refreshCustomerIndex().catch(() => null);
       if (index) lookup = async company => customerMatch({org_name:company}, index);
     }
-    const preview = await previewImportBids(groups, { replies, isCustomerCompany: lookup, minBidDate: bidInviteConfig().minBidDate });
-    res.set('Cache-Control','no-store').json({groups:preview,token:reviewToken(groups)});
+    const preview = await previewImportBids(sample, { replies, isCustomerCompany: lookup, minBidDate: bidInviteConfig().minBidDate });
+    res.json({groups:preview,token});
   }
   catch(e) { res.status(503).json({error:"Bid review unavailable"}); }
 });

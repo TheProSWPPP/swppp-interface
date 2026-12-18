@@ -65,7 +65,8 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
   const [revision,setRevision]=useState(0);
   const [token,setToken]=useState("");
   const [reviewed,setReviewed]=useState(false);
-  const blocked=isBid && (editingId !== null || !bids?.length || !token || !reviewed || bids.some(g=>g.projects.some(p=>p.reason)));
+  const flagged = new Map(bids?.flatMap(g => g.projects.filter(p => p.current && p.reason).map(p => [p.row, p.reason] as const)));
+  const blocked=isBid && (editingId !== null || !bids?.length || !token || !reviewed || flagged.size > 0);
   useEffect(()=>{
     if(!isBid || !summary.total) return;
     const controller=new AbortController();
@@ -75,7 +76,7 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
     fetch(`/api/leads/upload/${job.id}/bids`,{signal:controller.signal,credentials:'include'})
       .then(r=>{if(!r.ok) throw Error(); return r.json();})
       .then(data=>{if(!controller.signal.aborted) {setBids(data.groups);setToken(data.token);}})
-      .catch(()=>{if(!controller.signal.aborted) setError('Cannot load the bid preview. Reload before approval.');});
+      .catch(()=>{if(!controller.signal.aborted) setError('Cannot check for duplicate leads. Reload before approval.');});
     return ()=>controller.abort();
   },[job.id,isBid,summary.rejected,summary.total,revision]);
 
@@ -170,7 +171,7 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
     <div>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900">Review &amp; approve</h2>
+          <h2 className="text-lg font-semibold text-slate-900">{isBid ? "Review lead import" : "Review & approve"}</h2>
           <p className="text-sm text-slate-500 mt-0.5">
             {approvedCount} ready · {rejectedCount} rejected
             {fallbackCount > 0 && (
@@ -194,10 +195,9 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
       </div>
 
       {isBid && <section className="mb-4 text-sm">
-        {bids ? <BidImportPreview groups={bids} search={debouncedSearch} /> :
-          <p role="status">{error ? "Preview unavailable." : "Checking bids and preparing drafts…"}</p>}
-        {bids?.some(g=>g.projects.some(p=>p.reason)) && <p className="mt-3 text-amber-800">Resolve rows marked “Needs review” in the table before importing. Reject duplicate bids.</p>}
-        <label className="mt-3 flex items-start gap-2"><input type="checkbox" className="mt-1" disabled={!bids?.length} checked={reviewed} onChange={e=>setReviewed(e.target.checked)} />I checked these contacts and confirmed Pipedrive automations won’t send duplicate emails.</label>
+        {bids ? <BidImportPreview key={token} token={token} jobId={job.id} groups={bids} search={debouncedSearch} /> :
+          <p role="status">{error ? "Import checks unavailable." : "Checking for duplicate leads…"}</p>}
+        <label className="mt-3 flex items-start gap-2"><input type="checkbox" className="mt-1" disabled={!bids?.length} checked={reviewed} onChange={e=>setReviewed(e.target.checked)} />I reviewed this lead list and checked Pipedrive for duplicate email triggers.</label>
       </section>}
       {error && (
         <div className="mb-3 p-3 bg-red-50 border border-red-200 text-red-800 text-sm rounded">
@@ -253,8 +253,8 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
             {pageRows.map((row) => {
               const cleanedTitle = getDisplay(row, "Project Title");
               const stage = pick(row.raw_data, ["Stage", "Project Stage"]);
-              const contactName = pick(row.raw_data, ["Name", "Contact Name", "Contact"]);
-              const contactEmail = pick(row.raw_data, ["Email", "Contact Email"]);
+              const contactName = getDisplay(row, "Name") || pick(row.raw_data, ["Contact Name", "Contact"]);
+              const contactEmail = getDisplay(row, "Email") || pick(row.raw_data, ["Contact Email", "Primary Email"]);
               const contactPhone = pick(row.raw_data, ["Phone", "Contact Phone"]);
               const bidDate = pick(row.raw_data, ["Bid Date", "BidDate", "bid_date"]);
               const startDate = pick(row.raw_data, ["Start", "Start Date"]);
@@ -322,6 +322,11 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
                           )}
                         </div>
                       )}
+                      {isBid && <div className="mt-1 whitespace-normal text-xs text-slate-600 [overflow-wrap:anywhere] md:hidden">
+                        {contactName && <span className="block">{contactName}</span>}
+                        {contactEmail}
+                        {flagged.has(row.row_index) && <strong className="block text-amber-800">{flagged.get(row.row_index)}</strong>}
+                      </div>}
                     </td>
                     <td className="px-2 py-2">
                       {stage && (
@@ -347,7 +352,7 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
                       {winner || "—"}
                     </td>
                     <td className="px-2 py-2">
-                      <StatusPill status={row.status} />
+                      {flagged.has(row.row_index) ? <span className="text-xs font-semibold text-amber-800">{flagged.get(row.row_index)}</span> : <StatusPill status={row.status} />}
                     </td>
                     <td className="px-2 py-2 text-right">
                       {!isUploaded && editingId !== row.id && (
