@@ -1,3 +1,5 @@
+import { previewImportBids } from './lib/bidImportPreview.js';
+import { recentReplyEmails } from './lib/recentReply.js';
 import {ensureBidReview,bidReview,approveImport,reviewToken} from './lib/bidReview.js';
 import {articleHold, transaction, enqueueArticle, runWriter, promoteWordpress, syncPublicArticles} from './lib/articleQueue.js';
 import { ensureCivilReviews } from "./lib/civilReviewStorage.js";
@@ -76,7 +78,7 @@ import { ownerScope, withLeadLock, leadVisibilityScope, leadVisibleTo } from "./
 import { staleDraftBlock } from "./lib/draftFreshness.js";
 import { normalizeLeadCsv } from "./lib/leadCsvNormalize.js";
 import { readUploadKind, checkUploadKind } from "./lib/leadUploadKind.js";
-import { isCustomerLead, refreshCustomerIndex, customerIndexStats } from "./lib/customerSuppression.js";
+import { customerMatch, customerSuppressionEnabled, isCustomerLead, refreshCustomerIndex, customerIndexStats } from "./lib/customerSuppression.js";
 import { buildDraftFromLead } from "./lib/sdrDraftGenerator.js";
 import {registerSdrDraftReplacementRoutes} from './lib/sdrDraftReplacement.js';
 import {prepareDraftCreation,commitDraftCreation,draftCreationOrigin} from "./lib/sdrDraftCreation.js";
@@ -6990,7 +6992,15 @@ app.post("/api/leads/upload/rows/persist", express.json({ limit: "10mb" }), asyn
 app.get("/api/leads/upload/:job_id/bids", async (req,res)=>{
   try {
     const groups=await bidReview(pool,req.params.job_id);
-    res.set('Cache-Control','no-store').json({groups,token:reviewToken(groups)});
+    const replies = await recentReplyEmails(pool);
+    let lookup;
+    if (groups.length && process.env.PIPEDRIVE_API_TOKEN && customerSuppressionEnabled()) {
+      // Read the company index once per preview. An unavailable index keeps follow-ups hidden.
+      const index = await refreshCustomerIndex().catch(() => null);
+      if (index) lookup = async company => customerMatch({org_name:company}, index);
+    }
+    const preview = await previewImportBids(groups, { replies, isCustomerCompany: lookup, minBidDate: bidInviteConfig().minBidDate });
+    res.set('Cache-Control','no-store').json({groups:preview,token:reviewToken(groups)});
   }
   catch(e) { res.status(503).json({error:"Bid review unavailable"}); }
 });

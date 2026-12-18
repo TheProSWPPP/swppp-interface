@@ -1,5 +1,6 @@
+import BidImportPreview, { type BidGroup } from "./BidImportPreview";
 import { useEffect, useState, useCallback } from "react";
-import { CheckCircle2, XCircle, Edit3, Save, X, AlertTriangle, Send, Search, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
+import { CheckCircle2, XCircle, Edit3, Save, X, AlertTriangle, Upload, Search, ChevronDown, ChevronRight, ExternalLink } from "lucide-react";
 import {
   getJobRows,
   patchJobRow,
@@ -44,9 +45,6 @@ const STAGE_COLOR: Record<string, string> = {
 };
 
 const PAGE_SIZE = 50;
-type BidGroup = {name:string, alerts:string[], emails:string[], projects:{title:string,date:string,source:string,current:boolean,reason?:string,status:string,row:number}[]};
-
-
 export default function LeadImportPreview({ job, onApproved }: Props) {
   const [pageRows, setPageRows] = useState<LeadImportRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -67,16 +65,17 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
   const [revision,setRevision]=useState(0);
   const [token,setToken]=useState("");
   const [reviewed,setReviewed]=useState(false);
-  const blocked=isBid && (!bids?.length || !reviewed || bids.some(g=>g.projects.some(p=>p.reason)));
+  const blocked=isBid && (editingId !== null || !bids?.length || !token || !reviewed || bids.some(g=>g.projects.some(p=>p.reason)));
   useEffect(()=>{
-    if(!isBid) return;
+    if(!isBid || !summary.total) return;
     const controller=new AbortController();
     setReviewed(false);
+    setToken("");
     setBids(null);
     fetch(`/api/leads/upload/${job.id}/bids`,{signal:controller.signal,credentials:'include'})
       .then(r=>{if(!r.ok) throw Error(); return r.json();})
       .then(data=>{if(!controller.signal.aborted) {setBids(data.groups);setToken(data.token);}})
-      .catch(()=>{if(!controller.signal.aborted) setError('Cannot check bid duplicates. Reload before approval.');});
+      .catch(()=>{if(!controller.signal.aborted) setError('Cannot load the bid preview. Reload before approval.');});
     return ()=>controller.abort();
   },[job.id,isBid,summary.rejected,summary.total,revision]);
 
@@ -123,6 +122,7 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
 
   const reject = async (row: LeadImportRow) => {
     try {
+      setReviewed(false);
       await patchJobRow(job.id, row.id, { status: "rejected" });
       loadRows();
     } catch (e) {
@@ -132,6 +132,7 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
 
   const restore = async (row: LeadImportRow) => {
     try {
+      setReviewed(false);
       await patchJobRow(job.id, row.id, { status: "cleaned" });
       loadRows();
     } catch (e) {
@@ -167,7 +168,7 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div>
           <h2 className="text-lg font-semibold text-slate-900">Review &amp; approve</h2>
           <p className="text-sm text-slate-500 mt-0.5">
@@ -187,26 +188,16 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
               : "bg-brand-600 text-white hover:bg-brand-700 shadow-sm"
           )}
         >
-          <Send className="h-4 w-4" />
+          <Upload className="h-4 w-4" />
           {approving ? "Pushing..." : `Upload ${approvedCount} to Pipedrive`}
         </button>
       </div>
 
-      {isBid && <section className="mb-4 rounded-xl border border-brand-200 bg-brand-50 p-4 text-sm">
-        <h3 className="font-semibold">Bid follow-up by contact</h3>
-        <p className="my-2">{bids ? `${bids.length} contacts in this file` : 'Checking other files…'} · Staff follow-up only. This app sends no automatic bid emails.</p>
-        <p className="mb-2">Keep each distinct project, even when the contact repeats. Reject duplicate bids in the table. Other files appear for reference.</p>
-        <div className="max-h-64 overflow-auto divide-y divide-slate-200 rounded-lg bg-white">
-          {bids?.filter(g=>!debouncedSearch || JSON.stringify(g).toLowerCase().includes(debouncedSearch.toLowerCase())).map((g,i)=>
-            <details className="p-3 break-words" key={i}>
-              <summary className="cursor-pointer font-medium">{g.name} · {g.emails.join(', ') || 'Missing email'} · {g.projects.length} bids
-                {g.alerts.length>0 && <span className="ml-2 text-slate-600">{g.alerts.join(' · ')}</span>}
-                {g.projects.some(p=>p.reason) && <span className="ml-2 text-amber-800">Needs review</span>}
-              </summary>
-              {g.projects.map((p,j)=><p key={j} className="mt-2">{p.current ? `This file · row ${p.row}` : `Other file · ${p.status}`} · {p.title} · {p.date} · {p.source} <strong className="text-amber-800">{p.reason}</strong></p>)}
-            </details>)}
-        </div>
-        <label className="mt-3 flex items-start gap-2"><input type="checkbox" className="mt-1" checked={reviewed} onChange={e=>setReviewed(e.target.checked)} />I checked these contacts and confirmed Pipedrive automations won’t send duplicate emails.</label>
+      {isBid && <section className="mb-4 text-sm">
+        {bids ? <BidImportPreview groups={bids} search={debouncedSearch} /> :
+          <p role="status">{error ? "Preview unavailable." : "Checking bids and preparing drafts…"}</p>}
+        {bids?.some(g=>g.projects.some(p=>p.reason)) && <p className="mt-3 text-amber-800">Resolve rows marked “Needs review” in the table before importing. Reject duplicate bids.</p>}
+        <label className="mt-3 flex items-start gap-2"><input type="checkbox" className="mt-1" disabled={!bids?.length} checked={reviewed} onChange={e=>setReviewed(e.target.checked)} />I checked these contacts and confirmed Pipedrive automations won’t send duplicate emails.</label>
       </section>}
       {error && (
         <div className="mb-3 p-3 bg-red-50 border border-red-200 text-red-800 text-sm rounded">
@@ -214,8 +205,8 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
         </div>
       )}
 
-      <div className="flex items-center gap-2 mb-3">
-        <div className="relative flex-1 max-w-md">
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <div className="relative w-full sm:flex-1 max-w-md">
           <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             value={search}
@@ -243,8 +234,8 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
         </div>
       </div>
 
-      <div className="border border-slate-200 rounded-xl overflow-hidden bg-white">
-        <table className="w-full text-sm table-fixed">
+      <div className="border border-slate-200 rounded-xl overflow-x-auto bg-white">
+        <table className="w-full min-w-[960px] text-sm table-fixed">
           <thead className="bg-slate-50 border-b border-slate-200">
             <tr>
               <th className="text-left px-2 py-2 font-semibold text-slate-700 w-8"></th>
