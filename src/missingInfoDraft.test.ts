@@ -77,10 +77,17 @@ describe("customer request drafts", () => {
       expect(missingInfoDraft({ ...p, status })).toBeNull();
     },
   );
+  it("offers no address to copy when the order has none", () => {
+    const html = renderToStaticMarkup(createElement(MissingInfoDraft, { project: { ...p, email: "" }, pending: false }));
+    expect(html).toContain("No email on file");
+    expect(html).not.toContain("Copy email address");
+  });
   it("has editing and copying only, without any submit or outbound link", () => {
     const html = renderToStaticMarkup(createElement(MissingInfoDraft, { project: p, pending: false }));
     expect(html).toContain("Copy message");
     expect(html).toContain("Copy subject");
+    expect(html).toContain("Copy email address");
+    expect(html).toContain("Nothing is sent from here.");
     expect(html).not.toMatch(/mailto:|type="submit"|href=|action=|>Send</);
   });
 });

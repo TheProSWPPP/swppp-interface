@@ -1,29 +1,15 @@
 import { useRef, useState } from "react";
-import { Copy, Mail, X } from "lucide-react";
+import { Check, Copy, Mail, X } from "lucide-react";
 import type { Project } from "../data";
 import { missingInfoDraft } from "../missingInfoDraft";
 import "./missing-info-draft.css";
 
+type Part = "Email address" | "Subject" | "Message";
+
 export default function MissingInfoDraft({ project, pending }: { project: Project; pending: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [notice, setNotice] = useState("");
   const draft = missingInfoDraft(project);
   if (!draft) return null;
-  async function copy(field: HTMLInputElement | HTMLTextAreaElement, label: string) {
-    const value = field.value;
-    if (!value.trim()) {
-      setNotice("Enter text before copying.");
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(value);
-      if (value === field.value) setNotice(label + " copied");
-    } catch {
-      field.focus();
-      field.select();
-      setNotice("Text selected. Use your device’s Copy command.");
-    }
-  }
   return (
     <>
       <button
@@ -31,83 +17,93 @@ export default function MissingInfoDraft({ project, pending }: { project: Projec
         type="button"
         disabled={pending}
         aria-haspopup="dialog"
-        onClick={() => {
-          setNotice("");
-          dialog.current?.showModal();
-        }}
+        onClick={() => dialog.current?.showModal()}
       >
         <Mail size={16} />
         Draft customer email
       </button>
-      <dialog
-        ref={dialog}
-        className="request-dialog"
-        aria-labelledby="request-heading"
-        aria-describedby="request-help"
-        onClose={() => {
-          dialog.current?.querySelector("form")?.reset();
-          setNotice("");
-        }}
-      >
+      <dialog ref={dialog} className="request-dialog" aria-labelledby="request-heading" aria-describedby="request-help">
         <div className="request-top">
-          <h3 id="request-heading">Request missing details</h3>
+          <h3 id="request-heading">Ask the customer for missing details</h3>
           <button type="button" aria-label="Close draft" onClick={() => dialog.current?.close()}>
             <X size={19} />
           </button>
         </div>
         <p id="request-help">
-          Check the plans and prior emails first. Edit the draft, then copy it to your email app. Closing
-          discards edits.
+          Check the plans and earlier emails first. Then copy each part into your email app.
         </p>
-        <p className="request-contact">
-          Contact <strong>{draft.recipient || "No email on file"}</strong>
-        </p>
-        <DraftFields
-          key={JSON.stringify([project.id, draft])}
-          draft={draft}
-          copy={copy}
-          reset={() => setNotice("")}
-        />
-        <footer>
-          <span role="status">{notice || "Draft only. Nothing sent."}</span>
-          <button type="button" onClick={() => dialog.current?.close()}>
-            Done
-          </button>
-        </footer>
+        {/* Edits stay when the window closes. A change to what the order is missing starts a new draft. */}
+        <DraftFields key={JSON.stringify([project.id, draft])} draft={draft} close={() => dialog.current?.close()} />
       </dialog>
     </>
   );
 }
 
-function DraftFields({
-  draft,
-  copy,
-  reset,
-}: {
-  draft: { subject: string; body: string };
-  copy: (field: HTMLInputElement | HTMLTextAreaElement, label: string) => void;
-  reset: () => void;
-}) {
-  const subject = useRef<HTMLInputElement>(null);
-  const body = useRef<HTMLTextAreaElement>(null);
+function CopyButton({ part, copied, onCopy }: { part: Part; copied: Part | null; onCopy: () => void }) {
+  const done = copied === part;
   return (
-    <form onSubmit={(e) => e.preventDefault()} onInput={reset} autoComplete="off">
+    <button type="button" onClick={onCopy}>
+      {done ? <Check size={15} /> : <Copy size={15} />}
+      {done ? "Copied" : "Copy " + part.toLowerCase()}
+    </button>
+  );
+}
+
+function DraftFields({ draft, close }: {
+  draft: { subject: string; body: string; recipient: string };
+  close: () => void;
+}) {
+  const [subject, setSubject] = useState(draft.subject);
+  const [body, setBody] = useState(draft.body);
+  const [notice, setNotice] = useState("");
+  const [copied, setCopied] = useState<Part | null>(null);
+  const subjectBox = useRef<HTMLInputElement>(null);
+  const bodyBox = useRef<HTMLTextAreaElement>(null);
+  const edited = subject !== draft.subject || body !== draft.body;
+  const say = (text: string, part: Part | null = null) => {
+    setNotice(text);
+    setCopied(part);
+  };
+  async function copy(part: Part, value: string, box?: HTMLInputElement | HTMLTextAreaElement | null) {
+    if (!value.trim()) return say("Enter text before copying.");
+    try {
+      await navigator.clipboard.writeText(value);
+      say(part + " copied", part);
+    } catch {
+      box?.focus();
+      box?.select();
+      say(box ? "Text selected. Use your device’s Copy command." : "Select the address and copy it.");
+    }
+  }
+  return (
+    <form onSubmit={(e) => e.preventDefault()} autoComplete="off">
+      <div className="request-contact">
+        <span>
+          To <strong>{draft.recipient || "No email on file"}</strong>
+        </span>
+        {draft.recipient && <CopyButton part="Email address" copied={copied} onCopy={() => void copy("Email address", draft.recipient)} />}
+      </div>
       <div>
         <label htmlFor="request-subject">Subject</label>
-        <button type="button" onClick={() => subject.current && copy(subject.current, "Subject")}>
-          <Copy size={14} />
-          Copy subject
-        </button>
+        <CopyButton part="Subject" copied={copied} onCopy={() => void copy("Subject", subject, subjectBox.current)} />
       </div>
-      <input id="request-subject" ref={subject} defaultValue={draft.subject} />
+      <input id="request-subject" ref={subjectBox} value={subject}
+        onChange={(e) => { setSubject(e.target.value); say(""); }} />
       <div>
         <label htmlFor="request-body">Message</label>
-        <button type="button" onClick={() => body.current && copy(body.current, "Message")}>
-          <Copy size={14} />
-          Copy message
-        </button>
+        <CopyButton part="Message" copied={copied} onCopy={() => void copy("Message", body, bodyBox.current)} />
       </div>
-      <textarea id="request-body" rows={12} ref={body} defaultValue={draft.body} />
+      <textarea id="request-body" rows={12} ref={bodyBox} value={body}
+        onChange={(e) => { setBody(e.target.value); say(""); }} />
+      <footer>
+        <span role="status">{notice || (edited ? "Your edits stay here while this order is open." : "Nothing is sent from here.")}</span>
+        {edited && (
+          <button type="button" onClick={() => { setSubject(draft.subject); setBody(draft.body); say("Original text is back"); }}>
+            Undo my edits
+          </button>
+        )}
+        <button type="button" className="request-done" onClick={close}>Done</button>
+      </footer>
     </form>
   );
 }

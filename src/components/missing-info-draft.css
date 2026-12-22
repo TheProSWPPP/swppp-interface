@@ -5,13 +5,15 @@
 .request-dialog::backdrop { background:#10243865; backdrop-filter:blur(3px); }
 .request-dialog :is(.request-top,form>div,footer) { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .request-dialog h3 { font-weight:700; font-size:19px; letter-spacing:-.4px; }
-.order-readiness .request-dialog button { min-height:40px; width:fit-content; padding:0 5px; gap:6px; flex:none; }
+.order-readiness .request-dialog button { min-height:44px; border:0; width:fit-content; padding:0 5px; gap:6px; flex:none; }
 .request-dialog p,.request-dialog footer { color:var(--queue-soft); font-size:13px; }
-.request-dialog .request-contact { margin:14px 0 6px; padding:10px 12px; background:#f2f7fb; border-radius:8px; }
-.request-dialog .request-contact strong { display:inline; margin-left:6px; font-size:13px; }
+.request-dialog .request-contact { margin:14px 0 6px; padding:4px 8px 4px 12px; flex-wrap:wrap; font-size:14px; background:#f2f7fb; border-radius:8px; }
+.request-dialog .request-contact strong { display:inline; margin-left:6px; font-size:14px; overflow-wrap:anywhere; }
 .request-dialog label { font-weight:650; }
-.order-workspace .order-sheet .request-dialog textarea { resize:vertical; line-height:1.55; min-height:160px; height:min(38vh,330px); }
+.order-workspace .order-sheet .request-dialog textarea { resize:vertical; line-height:1.55; min-height:160px; height:auto; max-height:min(46dvh,430px); }
 .order-workspace .order-sheet .request-dialog :is(input,textarea) { width:100%; display:block; margin-bottom:8px; }
-.request-dialog footer { margin-top:14px; }
-.order-readiness .request-dialog footer button { padding:0 20px; background:var(--queue-blue); color:white; }
-@media(max-width:645px) { .request-dialog {padding:12px 16px;} }
+.request-dialog footer { margin-top:6px; padding:8px 0; position:sticky; bottom:0; background:white; }
+.request-dialog footer span { flex:1; }
+.order-readiness .request-dialog footer .request-done { padding:0 20px; background:var(--queue-blue); color:white; }
+@media(max-width:645px) { .request-dialog {padding:12px 16px;} .order-workspace .order-sheet .request-dialog textarea { max-height:38dvh; } }
+.order-workspace .order-sheet .request-dialog label[for] { font-size:13px; }

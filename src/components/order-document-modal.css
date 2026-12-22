@@ -12,7 +12,7 @@
   .order-pdf .pdf-window > :first-child > :first-child { flex-wrap: nowrap; width: 100%; }
   .order-pdf .pdf-window > :first-child > :first-child > span { display: none; }
   .order-pdf .pdf-window > :first-child > :last-child { width: 100%; justify-content: space-between; gap: 3px; }
-  .order-pdf .pdf-window > :first-child :is(a,button) { padding: 4px; font-size: 12px; }
+  .order-pdf .pdf-window > :first-child :is(a,button) { padding: 4px; font-size: 13px; }
   .order-pdf .pdf-panes > :first-child > :first-child { padding: 2px 6px; flex-wrap: wrap; }
   .order-pdf .pdf-panes > :first-child > :first-child > div { gap: 2px; }
   .order-pdf .pdf-scroll { padding: 8px; }
@@ -36,9 +36,9 @@
 .order-pdf .pdf-fields label[for] { font-size:14px; color:#112f43; }
 .order-pdf .pdf-fields :is(input[type=text],textarea) { min-height:44px; font-size:14px; padding:10px; border-radius:8px; border-color:#c5d5e3; }
 .order-pdf .pdf-fields :is(input[type=text],textarea):focus { border-color:#135e93; }
-.order-pdf .pdf-fields p,.order-pdf .pdf-footer p { font-size:12px; }
+.order-pdf .pdf-fields p,.order-pdf .pdf-footer p { font-size:13px; }
 .order-pdf .pdf-fields>div:first-child { padding-top:5px; }
-.order-pdf .pdf-fields input[type=checkbox],.order-pdf .pdf-footer input[type=checkbox] { width:16px; height:16px; accent-color:#135e93; }
+.order-pdf .pdf-fields input[type=checkbox],.order-pdf .pdf-footer input[type=checkbox] { width:20px; height:20px; flex-shrink:0; accent-color:#135e93; }
 .order-pdf .pdf-footer { background:#f8fafc; }
 @media(min-width:1024px) {
   .order-pdf .pdf-tabs { min-height:44px; }
@@ -71,7 +71,7 @@
   .order-pdf .pdf-window > :first-child > :last-child { gap: 5px; }
   .order-pdf .pdf-window > :first-child :is(a,button) { justify-content:center; font-weight:600; }
   .order-pdf .pdf-window > :first-child a { flex: 1; background: #eff6fa; color: #075682; }
-  .order-pdf .pdf-clean-note { font-size: 12px; padding: 7px 12px; }
+  .order-pdf .pdf-clean-note { font-size: 13px; padding: 7px 12px; }
   .order-pdf .pdf-layout {
     display: grid;
     grid-template-columns: repeat(3,minmax(0,1fr));
@@ -95,3 +95,9 @@
   .order-pdf .pdf-panes[data-layout="split"] { min-height: 490px; }
   .order-pdf .pdf-panes[data-layout]:not([data-layout="split"]) { min-height: 320px; }
 }
+/* Nothing staff read here is under 13px. Text drawn on top of the PDF keeps the size of the page. */
+.order-pdf :is(.text-xs,.text-\[10px\],.text-\[11px\]):not([data-pdf-field]) { font-size:13px; line-height:1.45; }
+.order-pdf .pdf-footer .rounded-lg:disabled { cursor:not-allowed; }
+.order-pdf .pdf-footer input[type=radio] { width:20px; height:20px; flex-shrink:0; accent-color:#135e93; }
+.order-pdf .pdf-toolbar input { width:48px; height:40px; margin:0 3px; text-align:center; font-size:14px; border:1px solid #c5d5e3; border-radius:7px; }
+@media(max-width:1023px) { .order-pdf .pdf-toolbar input { font-size:16px; height:44px; } }
