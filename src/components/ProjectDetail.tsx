@@ -18,6 +18,7 @@ import "./order-workspace.css";
 import { orderFiles } from "../orderFiles";
 import { preparationNote } from "../orderReadiness";
 import { isIntakeOrder } from "../../lib/orderIntake.js";
+import { acreageCheck, acreageReview, scanFields } from "../../lib/orderChecks.js";
 import {changedProjectFields,reconcileProjectSave,preserveDirtyBaseline,mergeConflictResolution,type ProjectSaver} from '../projectPersistence';
 import { useState, useEffect, useRef } from "react";
 import type { Project } from "../data";
@@ -81,7 +82,7 @@ import {
 } from "../utils";
 import {
   getAvailableDocumentLink,
-
+  orderTemplate,
 
   getTemplateName,
   getTemplateDocLink,
@@ -196,7 +197,7 @@ export default function ProjectDetail({
     } catch (error) {
       const failure = error as Error & {conflicts?: string[]; project?: Project};
       const detail = failure.message || "";
-      setSaveError(/^(State check failed:|Plan verification changed)/.test(detail) ? detail :
+      setSaveError(/^(State check failed:|Plan verification changed)|before approving\.$/.test(detail) ? detail :
         failure.conflicts?.length ? `Changed by someone else: ${failure.conflicts.join(", ")}. Your edits are kept.` :
         "Save failed. Your edits are kept.");
       setConflictProject(failure.project || null);
@@ -385,6 +386,8 @@ export default function ProjectDetail({
     if (field === "plansUploaded" && value) setVerificationResetFields([]);
     setFormData((prev) => {
       const updated = { ...prev, [field]: value };
+      // A confirmation belongs to one acreage and one set of drawings.
+      if (field === "landDisturbanceArea" || field === "civilDrawingsLink") updated.acreageConfirmed = null;
       // Clear AI badge when user manually edits a field
       if (prev.aiFilledFields?.includes(field as string)) {
         updated.aiFilledFields = prev.aiFilledFields.filter((f) => f !== field);
@@ -402,7 +405,7 @@ export default function ProjectDetail({
   const handleApprove = async () => {
     if (conflictProject || !await flushPendingSave()) return;
     const live = currentForm.current;
-    if (live.status !== project.status || saving.current || isGenerating || isRetriggering || isAnalyzing || (!live.plansUploaded && !live.isIndustrial)) return;
+    if (live.status !== project.status || saving.current || isGenerating || isRetriggering || isAnalyzing || (!live.plansUploaded && !live.isIndustrial) || (!live.isIndustrial && acreageCheck(live).hold)) return;
     if (!confirm(orderActionConfirmation(live, 'approve'))) return;
     setIsGenerating(true);
     try {
@@ -554,7 +557,7 @@ export default function ProjectDetail({
         const updates: Partial<Project> = {
           planAnalysisSummary: raw.summary || "",
           planAnalysisDate: new Date().toISOString(),
-          planAnalysisRaw: raw,
+          ...scanFields(formData, raw),
         };
         const filledFields: string[] = [];
 
@@ -671,6 +674,7 @@ export default function ProjectDetail({
   const invalidProjectDates = finishBeforeStart(startInputDay, finishInputDay);
 
   const hasUnsavedChanges = !isApproved && Object.keys(changedProjectFields(baseline.current, formData).patch).length > 1;
+  const acreage = acreageCheck(formData);
   const approveHint = approveDisabledReason({
     isGenerating,
     isRetriggering,
@@ -679,6 +683,7 @@ export default function ProjectDetail({
     newVersion,
     plansUploaded: formData.plansUploaded,
     isIndustrial: formData.isIndustrial,
+    acreageHold: acreage.hold,
     verificationResetFields,
   });
 
@@ -751,7 +756,7 @@ export default function ProjectDetail({
               )}
           <div className="order-context">
             <span><Building size={15}/>{project.companyName && !/^n\/?a$/i.test(project.companyName.trim()) ? project.companyName : project.contactName || project.email}</span>
-            {(project.stateTemplateId || project.stateTemplateName) && <span><FileCode size={14}/>{getTemplateName(project.stateTemplateId || project.stateTemplateName) || project.state || "Template unknown"}</span>}
+            {(project.stateTemplateId || project.stateTemplateName) && <span><FileCode size={14}/>{getTemplateName(orderTemplate(project)) || project.state || "Template unknown"}</span>}
             {hasRecordedAcreage(formData.landDisturbanceArea) && Number(formData.landDisturbanceArea)>0 &&
               <span><LandPlot size={16} aria-hidden="true"/>{formData.landDisturbanceArea} ac disturbed</span>}
             <span><Calendar size={14}/>Due {formatDueDate(project.dueDate, true)}</span>
@@ -942,6 +947,7 @@ export default function ProjectDetail({
                             onChange={(e) => {
                               const file = e.target.files?.[0] ?? null;
                               selectDrawing(file);
+                              if (file) handleChange("acreageConfirmed", null);
                               if (file && formData.plansUploaded) {
                                 setVerificationResetFields(["Civil Drawings PDF"]);
                                 handleChange("plansUploaded", false);
@@ -1217,6 +1223,14 @@ export default function ProjectDetail({
                 {historicalArea && !isApproved && <p className="text-sm text-amber-800">
                   Recorded acreage: {historicalArea}. Enter an exact number to replace it.
                 </p>}
+                {acreage.estimated && !acreage.hold && <p className="text-sm text-slate-600">Rough estimate from the drawings scan.</p>}
+                {acreage.hold && !formData.isIndustrial && (!isApproved || isGenerated) && <p className="text-sm text-amber-800" role="status">{acreage.hold}</p>}
+                {acreage.hold && hasRecordedAcreage(formData.landDisturbanceArea) && !formData.isIndustrial && !isApproved && <button
+                  type="button"
+                  disabled={isSaving || isAnalyzing}
+                  onClick={() => handleChange("acreageConfirmed", acreageReview(formData))}
+                  className="px-3 py-2 border border-amber-300 text-sm font-medium rounded-lg text-amber-900 bg-amber-50 hover:bg-amber-100 disabled:opacity-70"
+                >I checked the drawings: {formData.landDisturbanceArea} {Number(formData.landDisturbanceArea) === 1 ? "acre" : "acres"} is correct</button>}
               </div>
             </div>
           </section>
@@ -1371,7 +1385,7 @@ export default function ProjectDetail({
                 const isClickable = !!docLink;
                 const Row = isClickable ? "a" : "div";
                 const templateLink = getTemplateDocLink(
-                  project.stateTemplateId || project.stateTemplateName,
+                  orderTemplate(project),
                   doc,
                 );
                 if (doc === "SWPPP" && planInSummary && !templateLink) return null;
@@ -1649,7 +1663,7 @@ export default function ProjectDetail({
                     onClick={handleApprove}
                     disabled={
                       !!conflictProject || isGenerating || isRetriggering || isSaving || isAnalyzing ||
-                      (!formData.plansUploaded && !formData.isIndustrial)
+                      (!formData.plansUploaded && !formData.isIndustrial) || (!!acreage.hold && !formData.isIndustrial)
                     }
                     className="w-full flex items-center justify-center px-4 py-2.5 border border-transparent text-sm font-medium rounded-lg text-white bg-brand-600 hover:bg-brand-700 focus:ring-4 focus:ring-brand-500/20 disabled:opacity-70 disabled:cursor-not-allowed transition-all shadow-md shadow-brand-600/20"
                   >
@@ -1718,10 +1732,11 @@ export default function ProjectDetail({
                   {isGenerated && (
                     <details>
                     <summary className="text-sm font-semibold cursor-pointer text-slate-700 py-2">More actions</summary>
-                    {!project.plansUploaded && <p className="text-sm text-amber-800">Reopen and verify the plans before generating again.</p>}
+                    {!project.plansUploaded ? <p className="text-sm text-amber-800">Reopen and verify the plans before generating again.</p>
+                      : acreage.hold && <p className="text-sm text-amber-800">Reopen and confirm the acreage before generating again.</p>}
                     <button
                       onClick={handleGenerateAgain}
-                      disabled={isGenerating || isRetriggering || isSaving || !project.plansUploaded || isAnalyzing}
+                      disabled={isGenerating || isRetriggering || isSaving || !project.plansUploaded || !!acreage.hold || isAnalyzing}
                       className="w-full flex items-center justify-center px-4 py-2.5 border border-transparent text-sm font-medium rounded-lg text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-70 disabled:cursor-not-allowed transition-all shadow-sm"
                     >
                       {isGenerating ? "Starting generation..." : "Generate again"}

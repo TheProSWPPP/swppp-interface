@@ -1,3 +1,7 @@
+import { acreageCheck } from "../lib/orderChecks.js";
+import { hasRecordedAcreage } from "../lib/orderIntake.js";
+import type { Project } from "./data";
+
 export interface StateTemplate {
   id: string;
   name: string;
@@ -494,6 +498,37 @@ export function getDocumentsForTemplate(templateIdOrName?: string): string[] {
   );
 
   return template ? template.documents : DEFAULT_DOCUMENTS;
+}
+
+// Four states have a small and a large package. Generation picks one by acreage, so the order page does too.
+const sizedState = (saved?: string) => /^(.+) (?:Small|Large)$/.exec(getTemplateName(saved) ?? "")?.[1];
+
+export function orderTemplate(p: Project) {
+  const saved = p.stateTemplateId || p.stateTemplateName;
+  const state = sizedState(saved);
+  const acres = hasRecordedAcreage(p.landDisturbanceArea) ? Number(p.landDisturbanceArea) : 0;
+  return state && acres > 0 && !acreageCheck(p).hold ? `${state} ${acres >= 5 ? "Large" : "Small"}` : saved;
+}
+
+// Mississippi files a different NOI for each size. While the size is open, the order needs one of the two.
+export const EITHER_NOI = "NOI Packet or Small Construction NOI";
+
+// While the size is open, list the documents of the saved package and of every size that is still possible.
+export function orderDocuments(p: Project): string[] {
+  const template = orderTemplate(p);
+  const state = sizedState(template);
+  const { open, sizes } = acreageCheck(p);
+  if (!state || !open) return getDocumentsForTemplate(template);
+  const names = [...sizes.map((size) => `${state} ${size}`), p.stateTemplateId || p.stateTemplateName].flatMap(getDocumentsForTemplate);
+  const either = names.includes("NOI Packet") && names.includes("Small Construction NOI");
+  return [...new Set(names.map((name) => (either && /\bNOI\b/.test(name) ? EITHER_NOI : name)))];
+}
+
+// A folder file is only known to be an NOI. It can be the other Mississippi one when the size is open or was corrected.
+export function noiNote(p: Project, name: string) {
+  if (name === EITHER_NOI) return "Confirm the acreage to know which one applies";
+  const corrected = getTemplateName(orderTemplate(p)) !== getTemplateName(p.stateTemplateId || p.stateTemplateName);
+  return corrected && ["NOI Packet", "Small Construction NOI"].includes(name) ? "Check that the folder has this NOI" : "";
 }
 
 export function getAvailableDocumentLink(value: unknown): string | undefined {

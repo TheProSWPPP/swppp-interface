@@ -1,4 +1,5 @@
 import { hasRecordedAcreage } from "../lib/orderIntake.js";
+import { describedCounty } from "../lib/orderChecks.js";
 export { hasRecordedAcreage };
 import type { Project } from './data';
 import { documentReviewNote, orderFiles } from './orderFiles';
@@ -174,6 +175,7 @@ export function approveDisabledReason(state: {
   newVersion: boolean;
   plansUploaded?: boolean;
   isIndustrial?: boolean;
+  acreageHold?: string;
   verificationResetFields?: string[];
 }): string | null {
   if (state.isGenerating) return 'Submitting approval...';
@@ -186,6 +188,7 @@ export function approveDisabledReason(state: {
     }
     return 'Check the civil plans verification box above (or mark Industrial) to enable approval.';
   }
+  if (state.acreageHold && !state.isIndustrial) return state.acreageHold;
   return null;
 }
 
@@ -196,7 +199,7 @@ export function guardPlanVerification(base: Project, submitted: Project, patch: 
   const changesSignoff = Object.hasOwn(patch, 'plansUploaded');
   const approval = Object.hasOwn(patch, 'status') && (submitted.status === 'Approved for Generation' || submitted.status === 'Manual Processing');
   if (!changesSource && !changesSignoff && !approval) return;
-  const keys = ['status', 'plansUploaded', 'isIndustrial', ...verificationSources] as const;
+  const keys = ['status', 'plansUploaded', 'isIndustrial', 'landDisturbanceArea', ...verificationSources] as const;
   for (const key of keys) {
     (patch as Record<string, unknown>)[key] = submitted[key] ?? null;
     expected[key] = base[key] ?? null;
@@ -224,6 +227,8 @@ export function orderActionConfirmation(project: Project, action: 'approve' | 'r
   const areaText = recordedAreaText(project.landDisturbanceArea);
   if (areaText) issues.push('Disturbed area is recorded as “' + areaText + '”. Confirm the required acreage before using the documents.');
   else if (!hasRecordedAcreage(project.landDisturbanceArea)) missing.push('Disturbed Area');
+  const otherCounty = describedCounty(project);
+  if (otherCounty) issues.push('The order says ' + project.county + ', but the project description says ' + otherCounty + ' County. The documents use the order’s county.');
   if (!project.projectAddress?.trim()) missing.push('Project Address');
   if (!project.projectDescription?.trim()) missing.push('Project Description');
   if (missing.length) issues.push('Missing order information: ' + missing.join(', ') + '.');

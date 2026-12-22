@@ -1,5 +1,5 @@
 import type { GenerationOutput, Project } from "./data";
-import { getAvailableDocumentLink, getDocumentsForTemplate } from "./templates";
+import { getAvailableDocumentLink, orderDocuments } from "./templates";
 
 const names: Record<string, string> = {
   swppp: "SWPPP", cover_letter: "Job Cover Letter", site_notice: "Construction Site Notice",
@@ -24,7 +24,7 @@ export function receiptLink(receipt: GenerationOutput | undefined, fallback?: st
 
 export function orderFiles(project: Project) {
   // Some templates already list the universal Job Order PDF as "Job Order".
-  const template = getDocumentsForTemplate(project.stateTemplateId || project.stateTemplateName);
+  const template = orderDocuments(project);
   const targets = [...template.filter(name => name !== "Job Order"), "Job Order PDF"];
   const keys: Record<string, string> = Object.fromEntries(targets.map(name => [name, fileKey(name)]));
   const outputs = project.generation?.outputs ?? {};

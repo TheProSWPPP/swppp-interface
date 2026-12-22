@@ -156,10 +156,23 @@ describe("queue sorting and search", () => {
     });
     expect(history.rows.map((r) => r.project.id)).toEqual(["p4"]);
   });
-  it("uses receipt days for pending reviews, preserving undated orders, failed runs and active jobs", () => {
+  it("keeps an order without documents in daily work for 60 days", () => {
     const input = [
-      { ...make(1, "Pending Review"), dateReceived: "2026-12-01 00:00:00", dueDate: "2026-10-10" },
-      { ...make(2, "Pending Review"), dateReceived: "2026-11-30 23:59:59", dueDate: "2027-01-02" },
+      { ...make(1, "Pending Review"), dateReceived: "2026-10-16 00:00:00", folderLink: "" },
+      { ...make(2, "Pending Review"), dateReceived: "2026-10-15 23:59:59", folderLink: "" },
+      { ...make(3, "Pending Review"), dateReceived: "2026-10-16 00:00:00", folderLink: "https://example.invalid/f" },
+    ];
+    const ids = (tab: "daily" | "older") => projectQueue(input, "", tab, "newest", today).rows.map((r) => r.project.id);
+    expect(ids("daily")).toEqual(["p1"]);
+    expect(ids("older").sort()).toEqual(["p2", "p3"]);
+    for (const folderLink of ["#", "N/A", " ", false, null])
+      expect(projectQueue([{ ...input[0], folderLink: folderLink as string }], "", "daily", "newest", today).rows).toHaveLength(1);
+  });
+  it("uses receipt days for pending reviews, preserving undated orders, failed runs and active jobs", () => {
+    const folderLink = "https://example.invalid/f";
+    const input = [
+      { ...make(1, "Pending Review"), folderLink, dateReceived: "2026-12-01 00:00:00", dueDate: "2026-10-10" },
+      { ...make(2, "Pending Review"), folderLink, dateReceived: "2026-11-30 23:59:59", dueDate: "2027-01-02" },
       { ...make(3, "Pending Review"), dateReceived: "unknown", dueDate: "2026-01-01" },
       { ...make(4, "Generation Failed"), dueDate: "2026-01-01" },
       { ...make(5, "Processing"), dueDate: "2026-01-01" },
