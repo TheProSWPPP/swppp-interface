@@ -7,10 +7,10 @@ import CrmLeadHistory from './CrmLeadHistory';
 import {crmPlainText,crmReadableEvidence,crmFollowupUnavailableMessage,shouldRetryFollowupRead,activitySyncLabel,replyCoverageLabel} from './crmViewState';
 import type {CrmObservations} from '../../lib/sdrCrmApi';
 import type {CrmFollowUp,FollowupReviewProject} from '../../lib/sdrCrmApi';
-it('shows loading and explains observation coverage without claiming an outreach gate',()=>{
+it('shows loading, and keeps the Pipedrive record closed without claiming an outreach gate',()=>{
  expect(renderToStaticMarkup(createElement(CrmFollowUps,{onOpenLead:()=>{}}))).toContain('Loading follow-ups');
  const html=renderToStaticMarkup(createElement(CrmLeadHistory,{leadId:'lead-1'}));
- expect(html).toContain('Loading CRM source history');
+ expect(html).toContain('Pipedrive notes and changes');expect(html).toContain('Older items may be missing');expect(html).not.toMatch(/<details[^>]* open/);
  expect(html).not.toMatch(/outreach blocked|acknowledge|hold outreach/i);
 });
 it('hides cached content when observations are unavailable or permission is denied',()=>{

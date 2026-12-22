@@ -4,7 +4,7 @@ import { notUploadedNote } from "./leadUploadApi";
 describe("notUploadedNote", () => {
   it("explains the gap on a finished import", () => {
     expect(notUploadedNote({ status: "done", total_rows: 1454, uploaded_rows: 1425 })).toBe(
-      "29 rows were left out and not sent to Pipedrive. Open “View recorded rows” and choose Rejected to see which.",
+      "29 rows were left out and not sent to Pipedrive. Press “See rows” and choose Left out to see which.",
     );
     expect(notUploadedNote({ status: "done", total_rows: 2, uploaded_rows: 1 })).toMatch(/^1 row was left out/);
   });

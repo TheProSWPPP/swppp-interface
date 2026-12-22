@@ -1,3 +1,4 @@
+import { countyLabel } from "../lib/countyLabel";
 import { SurveyPrint } from "./SurveyHeader";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -398,7 +399,7 @@ export default function EnvironmentWorkspace(props: Props) {
           <p>
             {[
               project.city,
-              project.county && project.county.replace(/ County$/i, "") + " County",
+              countyLabel(project.county, project.state),
               project.state,
             ]
               .filter(Boolean)

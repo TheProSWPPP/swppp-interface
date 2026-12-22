@@ -19,11 +19,13 @@ describe("recorded import history", () => {
       error_message: null, updated_at: "2026-10-08T10:00:00Z",
     };
     const html = renderToStaticMarkup(createElement(StoredRow, { row, expanded: true, onToggle: () => {} }));
-    expect(html).toContain("Stored source company: Raw contractor");
-    expect(html).toContain("Stored source email: Missing");
-    expect(html).toContain("Recorded result: rejected");
-    expect(html).toContain("Recorded lead ID: Missing");
-    expect(html).toContain("Stored cleaned values");
+    expect(html).toContain("Company in the file: Raw contractor");
+    expect(html).toContain("Email in the file: Missing");
+    expect(html).toContain("Left out");
+    expect(html).not.toContain("Open in Pipedrive");
+    const sent = renderToStaticMarkup(createElement(StoredRow, { row: { ...row, status: "uploaded", pipedrive_lead_id: "11111111-2222-3333-4444-555555555555" }, expanded: false, onToggle: () => {} }));
+    expect(sent).toMatch(/<a href="[^"]*11111111-2222-3333-4444-555555555555"[^>]*>Open in Pipedrive/);
+    expect(html).toContain("After tidying");
     expect(html).toContain("Clean company");
   });
 
@@ -37,27 +39,25 @@ describe("recorded import history", () => {
     const html = renderToStaticMarkup(createElement(StoredRow, { row, expanded: true, onToggle: () => {} }));
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
     expect(html).not.toContain("<script>");
-    expect(html).toContain("Stored source email: Missing");
-    expect(html).toContain("Recorded row error: Source parse failed");
+    expect(html).toContain("Email in the file: Missing");
+    expect(html).toContain("Problem: Source parse failed");
     expect(html).toContain("Waiting for Apollo lead credits.");
-    expect(html).toMatch(/Stored cleaned values<\/h4><p[^>]*>Missing<\/p>/);
+    expect(html).toMatch(/After tidying<\/h4><p[^>]*>Missing<\/p>/);
   });
 
   it("identifies stored evidence limits before any row request", () => {
     const html = renderToStaticMarkup(createElement(LeadImportHistory, { job }));
-    expect(html).toContain("Recorded import results");
+    expect(html).toContain("What happened to each row");
     expect(html).toContain("synthetic.csv");
-    expect(html).toContain("Stored import records may have been updated");
-    expect(html).toContain("Counts and results do not confirm current Pipedrive data");
-    expect(html).toContain("The original CRM contact and selection reason were not recorded");
+    expect(html).toContain("Changes made in Pipedrive since then are not shown here");
     expect(html).not.toMatch(/<a\b|href=|>Approve<|>Delete<|>Restore</);
   });
 
   it("labels a failed job as partial and keeps row review available", () => {
     const html = renderToStaticMarkup(createElement(LeadImportHistory, { job: { ...job, status: "error", error_message: "Partial import" } }));
-    expect(html).toContain("Failed or partial import");
+    expect(html).toContain("This import stopped with a problem");
     expect(html).toContain("Partial import");
-    expect(html).toContain("Rejected");
-    expect(html).toContain("Search stored rows");
+    expect(html).toContain("Left out");
+    expect(html).toContain("Search these rows");
   });
 });

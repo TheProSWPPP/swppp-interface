@@ -141,11 +141,12 @@ export default function OperatorWorkspace({
   const stageChip = (key: Stage, label: string, count: number) => (
     <button
       onClick={() => { setStage(key); setPage(1); }}
+      aria-pressed={stage === key}
       className={`rounded-full px-3 py-1 text-sm font-semibold transition-colors ${
         stage === key ? "bg-brand-600 text-white" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
       }`}
     >
-      {label} <span className={stage === key ? "text-brand-200" : "text-slate-400"}>{count.toLocaleString()}</span>
+      {label} <span className={stage === key ? "text-white" : "text-slate-500"}>{count.toLocaleString()}</span>
     </button>
   );
 
@@ -156,11 +157,12 @@ export default function OperatorWorkspace({
         if (key !== "all") setBulkChannel(key);
         setPage(1);
       }}
+      aria-pressed={channel === key}
       className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${
         channel === key ? "bg-slate-800 text-white" : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
       }`}
     >
-      {label}{count !== undefined && <span className={channel === key ? "text-slate-300" : "text-slate-400"}>{count.toLocaleString()}</span>}
+      {label}{count !== undefined && <span className={channel === key ? "text-slate-100" : "text-slate-500"}>{count.toLocaleString()}</span>}
     </button>
   );
 
@@ -188,19 +190,19 @@ export default function OperatorWorkspace({
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative">
           <Search className="absolute left-2 top-2.5 h-4 w-4 text-slate-400" />
-          <input className="pl-8 pr-3 py-2 rounded-xl border border-slate-200 text-sm" placeholder="Search company"
+          <input aria-label="Search company" className="pl-8 pr-3 py-2 rounded-xl border border-slate-200 text-sm" placeholder="Search company"
             value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
 
         {/* Channel filter — work one channel at a time */}
-        <div className="flex items-center gap-1">
-          {channelBtn("all", "Any")}
-          {channelBtn("phone", <Phone className="h-3.5 w-3.5" />, counts.with_phone)}
-          {channelBtn("email", <Mail className="h-3.5 w-3.5" />, counts.with_email)}
-          {channelBtn("mail", <Home className="h-3.5 w-3.5" />, counts.with_address)}
+        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="How we can reach them">
+          {channelBtn("all", "Any contact")}
+          {channelBtn("phone", <><Phone className="h-3.5 w-3.5" aria-hidden="true" /> Phone</>, counts.with_phone)}
+          {channelBtn("email", <><Mail className="h-3.5 w-3.5" aria-hidden="true" /> Email</>, counts.with_email)}
+          {channelBtn("mail", <><Home className="h-3.5 w-3.5" aria-hidden="true" /> Mail</>, counts.with_address)}
         </div>
 
-        <select value={compliance} onChange={(e) => { setCompliance(e.target.value as Compliance); setPage(1); }}
+        <select aria-label="Compliance" value={compliance} onChange={(e) => { setCompliance(e.target.value as Compliance); setPage(1); }}
           className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white">
           <option value="all">All compliance</option>
           <option value="violation">In violation</option>
@@ -208,19 +210,19 @@ export default function OperatorWorkspace({
         </select>
 
         {/* EHS enrichment — find the EHS named contact, or isolate the un-enriched pool for a future top-up */}
-        <select value={ehs} onChange={(e) => { setEhs(e.target.value as Ehs); setPage(1); }}
-          className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white" title="EHS named-contact enrichment status">
-          <option value="all">EHS: all</option>
-          <option value="enriched">Has EHS contact ({counts.with_ehs.toLocaleString()})</option>
-          <option value="missing">Missing EHS contact</option>
+        <select aria-label="Safety contact" value={ehs} onChange={(e) => { setEhs(e.target.value as Ehs); setPage(1); }}
+          className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white" title="EHS = the company's environmental, health and safety person">
+          <option value="all">Safety contact (EHS): any</option>
+          <option value="enriched">Has a safety contact ({counts.with_ehs.toLocaleString()})</option>
+          <option value="missing">No safety contact yet</option>
         </select>
 
-        <select value={sort} onChange={(e) => setSort(e.target.value)}
+        <select aria-label="Sort companies" value={sort} onChange={(e) => setSort(e.target.value)}
           className="px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white" title="Sort companies">
           <option value="pain">Sort: violation severity</option>
-          <option value="permits"># of permits (multi-plant first)</option>
-          <option value="expiry">Soonest expiry</option>
-          <option value="score">Lead score</option>
+          <option value="permits">Sort: most permits</option>
+          <option value="expiry">Sort: soonest expiry</option>
+          <option value="score">Sort: lead score</option>
         </select>
       </div>
 
@@ -250,11 +252,11 @@ export default function OperatorWorkspace({
           <button onClick={clearSel} className="ml-auto text-xs text-slate-500 hover:text-slate-700">Clear</button>
         </div>
       ) : (
-        <p className="text-xs text-slate-400">Hottest first · 📞 ✉ 🏠 show how you can reach each company · tick rows to mark contacted in bulk</p>
+        <p className="text-xs text-slate-500">Click a company to see its details. Tick several to mark them contacted together. The Reach icons show whether we have a phone, email or address.</p>
       )}
 
       {/* Table */}
-      <div className="overflow-x-auto rounded-2xl border border-slate-200">
+      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 text-slate-500">
             <tr>
@@ -282,15 +284,17 @@ export default function OperatorWorkspace({
               <tr key={row.operator_key}
                 className={"border-t border-slate-100 hover:bg-slate-50 cursor-pointer " + (selected.has(row.operator_key) ? "bg-brand-50/60" : "")}
                 onClick={() => setSelectedKey(row.operator_key)}>
-                <td className="p-2" onClick={(e) => e.stopPropagation()}>
+                <td className="p-0" onClick={(e) => e.stopPropagation()}>
+                  <label className="flex min-h-11 min-w-9 cursor-pointer items-center justify-center">
                   <input type="checkbox" aria-label={`Select ${row.operator_name || row.operator_key}`}
                     checked={selected.has(row.operator_key)} onChange={() => toggleRow(row.operator_key)} />
+                  </label>
                 </td>
                 <td className="p-2 font-medium text-slate-800">
-                  {row.operator_name || "—"}
+                  <button type="button" onClick={(e) => { e.stopPropagation(); setSelectedKey(row.operator_key); }} className="sdr-compact text-left underline decoration-transparent underline-offset-4 hover:decoration-slate-400">{row.operator_name || "Unnamed company"}</button>
                   {row.possible_customer && <span className="ml-1.5 rounded-full bg-amber-50 px-1.5 py-0.5 text-xs font-semibold text-amber-700" title="Possible existing customer">★</span>}
                   {row.has_ehs && (
-                    <span className="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-blue-50 px-1.5 py-0.5 text-xs font-semibold text-blue-700" title="Has a named EHS/Environmental contact (Apollo)">
+                    <span className="ml-1.5 inline-flex items-center gap-0.5 rounded-full bg-blue-50 px-1.5 py-0.5 text-xs font-semibold text-blue-700" title="We have the name of its environmental, health and safety person">
                       <UserCheck className="h-3 w-3" /> EHS
                     </span>
                   )}

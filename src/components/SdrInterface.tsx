@@ -2,7 +2,7 @@ import { SuiteBanner } from "./SuiteBanner";
 import { isTeamSender } from "./sdr/teamSender";
 import {DraftReplacementReview} from './sdr/DraftReplacementReview';
 import {previewEmailDocument, firstTouchPreview} from '../lib/sdrPreviewEmail';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -67,7 +67,7 @@ import {
 import { cn } from "../utils";
 import { inboxCoverageSummary } from "./sdr/inboxReadStatus";
 import { displayTitle } from "../lib/displayText";
-import { autoSendQueueNote, bulkEligible, enrollmentNote, isHeld } from "./sdr/queueNotes";
+import {queueGroups,draftStatusLabel, autoSendQueueNote, bulkEligible, enrollmentNote, isHeld } from "./sdr/queueNotes";
 import { mailboxStatus, healthScoreText } from "./sdr/mailboxDisplay";
 import { failureSupersededByLaterEmail } from "./sdr/leadBadges";
 
@@ -85,16 +85,18 @@ import LinkedinReview from "./sdr/LinkedinReview";
 import CrmFollowUps from "./sdr/CrmFollowUps";
 import CrmLeadHistory from "./sdr/CrmLeadHistory";
 import OutreachConflict from "./sdr/OutreachConflict";
+import { useWindowKeys } from "./sdr/useWindowKeys";
+import { activityNote, emailCheckLabel, eventLabel, foldRepeats } from "./sdr/leadActivity";
 import SdrWorkspace from "./sdr/dashboard/SdrWorkspace";
+import { readSdrPlace, sdrPlaceHash, isSdrLink, NURTURE_TABS, type SdrTab, type NurtureTab, type SdrPlace } from "./sdr/sdrTabs";
+import { loadReplyDrafts, saveReplyDrafts, keepWritten, hasReplyText, replyDraftKey, type ReplyDraft, type ReplyDrafts, type ReplyMode } from "./sdr/replyDrafts";
 import SenderVerification from "./sdr/dashboard/SenderVerification";
 
 import RecentRepliesInbox from "./sdr/dashboard/RecentRepliesInbox";
 import type { ReplyContext } from "../lib/sdrOperationsApi";
 const SdrDashboard = lazy(() => import("./sdr/dashboard/SdrDashboard"));
 
-type SdrTab = "leads" | "queue" | "engaged" | "inbox" | "dashboard" | "mailboxes" | "templates" | "sequences" | "permits" | "team" | "followups" | "linkedin";
 type OutreachLane = "cold" | "nurture";
-type NurtureTab = "campaigns" | "lists" | "contacts" | "automations";
 
 const LANE_KEY = "swppp_outreach_lane";
 function getLane(): OutreachLane {
@@ -135,7 +137,7 @@ const STATUS_COLORS: Record<SdrDraft["status"], string> = {
 const OUTREACH_BADGE: Record<string, { label: string; cls: string }> = {
   contacted_recent: { label: "Contact emailed", cls: "bg-amber-50 text-amber-700 ring-amber-200" },
   sequenced: { label: "In sequence", cls: "bg-rose-50 text-rose-700 ring-rose-200" },
-  contacted_stale: { label: "Contact emailed · old", cls: "bg-slate-100 text-slate-500 ring-slate-200" },
+  contacted_stale: { label: "Contact emailed", cls: "bg-slate-100 text-slate-600 ring-slate-200" },
   clear: { label: "Not contacted", cls: "bg-emerald-50 text-emerald-700 ring-emerald-200" },
 };
 
@@ -152,7 +154,8 @@ function effectiveContactStatus(status?: string | null, sendStatus?: string | nu
   return status ?? null;
 }
 
-function OutreachBadge({ status, days, sendStatus }: { status?: string | null; days?: number | null; sendStatus?: string | null }) {
+// stacked: the age goes under the chip, for narrow table cells.
+function OutreachBadge({ status, days, sendStatus, stacked = false }: { status?: string | null; days?: number | null; sendStatus?: string | null; stacked?: boolean }) {
   const eff = effectiveContactStatus(status, sendStatus, days);
   if (!eff || !OUTREACH_BADGE[eff]) return null;
   const { label, cls } = OUTREACH_BADGE[eff];
@@ -161,13 +164,14 @@ function OutreachBadge({ status, days, sendStatus }: { status?: string | null; d
       ? "No prior email to this contact found in Pipedrive"
       : eff === "sequenced"
         ? "In an active Apollo sequence via our interface"
-        : `This CONTACT was emailed ${days ?? "?"}d ago in Pipedrive — across any project, not proof this lead was outreached. Dedup hint.`;
+        : `This person was emailed ${typeof days === "number" ? daysAgoLabel(days) : "before"} from Pipedrive. It may have been about another project.`;
+  const age = typeof days === "number" && eff !== "clear" && eff !== "sequenced" ? daysAgoLabel(days) : "";
   return (
-    <span title={title} className={cn("text-xs font-semibold px-2 py-0.5 rounded-full ring-1 ring-inset", cls)}>
-      {label}
-      {typeof days === "number" && eff !== "clear" && eff !== "sequenced"
-        ? ` · ${daysAgoLabel(days)}`
-        : ""}
+    <span title={title} className={stacked ? "block" : undefined}>
+      <span className={cn("whitespace-nowrap text-xs font-semibold px-2 py-0.5 rounded-full ring-1 ring-inset", cls)}>
+        {label}{age && !stacked ? ` · ${age}` : ""}
+      </span>
+      {age && stacked && <span className="mt-1 block text-xs text-slate-500">{age}</span>}
     </span>
   );
 }
@@ -266,7 +270,7 @@ function useToasts() {
 function ToastStack({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number) => void }) {
   if (!toasts.length) return null;
   return (
-    <div className="fixed bottom-4 right-4 z-50 space-y-2 max-w-sm">
+    <div className="fixed right-4 top-20 z-[60] max-w-sm space-y-2" role="status">
       {toasts.map((t) => (
         <div
           key={t.id}
@@ -283,8 +287,8 @@ function ToastStack({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number
             <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
           )}
           <span className="flex-1">{t.text}</span>
-          <button onClick={() => dismiss(t.id)} className="text-current opacity-50 hover:opacity-100">
-            <X className="h-3.5 w-3.5" />
+          <button onClick={() => dismiss(t.id)} aria-label="Close message" className="-my-1.5 -mr-2 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg text-current opacity-70 hover:opacity-100">
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       ))}
@@ -490,7 +494,7 @@ function NotificationBell({
       >
         <Bell className="h-4 w-4" />
         {count > 0 && (
-          <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-cta-500 px-1 text-[10px] font-bold text-white">
+          <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-cta-300 px-1 text-[10px] font-bold text-white">
             {count > 99 ? "99+" : count}
           </span>
         )}
@@ -572,19 +576,54 @@ function NotificationBell({
 }
 
 function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void }) {
-  const [lane, setLane] = useState<OutreachLane>(() => getLane());
-  const [tab, setTab] = useState<SdrTab>("dashboard");
+  const isAdmin = user.role === "admin";
+  // The open screen comes from the address, so Refresh and Back return to it. Emailed links open in cold outreach.
+  const [startPlace] = useState<SdrPlace>(() => readSdrPlace(window.location.hash, isAdmin)
+    ?? (getLane() === "nurture" && !isSdrLink(window.location.hash) ? { lane: "nurture", tab: "campaigns" } : { lane: "cold", tab: "dashboard" }));
+  const [lane, setLane] = useState<OutreachLane>(startPlace.lane);
+  const [tab, setTab] = useState<SdrTab>(startPlace.lane === "cold" ? startPlace.tab : "dashboard");
   const [queueInitialFilter,setQueueInitialFilter]=useState<"open"|"failed"|"held">("open");
   const [leadsPreset, setLeadsPreset] = useState<"default" | "fresh" | "bad">("default");
   const [recentRepliesContext, setRecentRepliesContext] = useState<ReplyContext | null>(null);
-  const [nurtureTab, setNurtureTab] = useState<NurtureTab>("campaigns");
+  const [nurtureTab, setNurtureTab] = useState<NurtureTab>(startPlace.lane === "nurture" ? startPlace.tab : "campaigns");
   const [drillListId, setDrillListId] = useState<number | null>(null);
   // Deep-link from Pipedrive: open this lead's drawer at the console level.
   const [deepLeadId, setDeepLeadId] = useState<string | null>(() => readLeadParam());
   const [inboxLinkNotice,setInboxLinkNotice]=useState<string|null>(null);
   // LinkedIn stays hidden until the server says it is switched on (it is off in production).
   const [linkedinOn,setLinkedinOn]=useState(false);
-  useEffect(()=>{let live=true;sdrApi.features().then(f=>{if(live)setLinkedinOn(f?.linkedin===true);},()=>{});return()=>{live=false;};},[]);
+  const openTabId = useRef<string>(startPlace.tab);
+  const openPlace = useCallback((place: SdrPlace) => {
+    openTabId.current = place.tab;
+    setLane(place.lane);
+    if (place.lane === "cold") setTab(place.tab); else setNurtureTab(place.tab);
+    const hash = sdrPlaceHash(place.tab);
+    if (window.location.hash !== hash) window.location.hash = hash;
+  }, []);
+  const openTab = useCallback((next: SdrTab) => openPlace({ lane: "cold", tab: next }), [openPlace]);
+  const openNurtureTab = useCallback((next: NurtureTab) => openPlace({ lane: "nurture", tab: next }), [openPlace]);
+  useEffect(() => {
+    const settle = () => {
+      const hash = window.location.hash;
+      if (isSdrLink(hash) || !/^#\/?sdr(\?|$)/.test(hash)) return;
+      const place = readSdrPlace(hash, isAdmin);
+      if (place) {
+        if (place.tab === openTabId.current) return;
+        setRecentRepliesContext(null);
+        openPlace(place);
+        return;
+      }
+      // Plain #/sdr is the first screen of the current lane. Name it, so Back stays predictable.
+      const home: SdrPlace = (NURTURE_TABS as readonly string[]).includes(openTabId.current) ? { lane: "nurture", tab: "campaigns" } : { lane: "cold", tab: "dashboard" };
+      window.history.replaceState(null, "", sdrPlaceHash(home.tab));
+      setRecentRepliesContext(null);
+      openPlace(home);
+    };
+    settle();
+    window.addEventListener("hashchange", settle);
+    return () => window.removeEventListener("hashchange", settle);
+  }, [isAdmin, openPlace]);
+  useEffect(()=>{let live=true;sdrApi.features().then(f=>{if(!live)return;const on=f?.linkedin===true;setLinkedinOn(on);if(!on&&openTabId.current==='linkedin')openTab('dashboard');},()=>{});return()=>{live=false;};},[openTab]);
   useEffect(() => {
     const onHash = () => setDeepLeadId(readLeadParam());
     window.addEventListener("hashchange", onHash);
@@ -593,9 +632,8 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
   function closeDeepLead() {
     setDeepLeadId(null);
     setInboxLinkNotice(null);
-    // strip ?lead= from the URL so it doesn't reopen on refresh
-    const base = window.location.hash.split("?")[0] || "#/sdr";
-    window.history.replaceState(null, "", base);
+    // Drop ?lead= so it doesn't reopen on refresh, and keep the screen behind it.
+    window.history.replaceState(null, "", sdrPlaceHash(openTabId.current));
   }
 
   // Return trip from the Gmail OAuth consent (#/sdr?tab=inbox&connected=… | &error=…).
@@ -604,12 +642,11 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
     const qi = hash.indexOf("?");
     if (qi === -1) return;
     const params = new URLSearchParams(hash.slice(qi + 1));
-    if (params.get("tab") === "inbox") setTab("inbox");
     const connected = params.get("connected");
     const error = params.get("error");
     if (connected) push("success", `Inbox connected: ${connected}`);
     if (error) push("error", `Inbox connect failed: ${error}`);
-    if (connected || error) window.history.replaceState(null, "", hash.slice(0, qi));
+    if (connected || error) window.history.replaceState(null, "", sdrPlaceHash(openTabId.current));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -674,8 +711,8 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
   const goInbox = useCallback((target: { threadId?: string; mailbox?: string; leadId?: string }) => {
     setRecentRepliesContext(null);
     setPendingInbox(target);
-    setTab("inbox");
-  }, []);
+    openTab("inbox");
+  }, [openTab]);
   // Open a hot lead's drawer from the bell and mark it seen, so it drops off the bell.
   const openHotLead = useCallback((l: SdrEngagementSummary["leads"][number]) => {
     markPrioritySeen(l.draft_id);
@@ -770,11 +807,10 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
   const { toasts, push, dismiss } = useToasts();
 
   function switchLane(l: OutreachLane) {
-    setLane(l);
     setLaneStored(l);
     // re-entering a lane should start fresh — no stale drill-down
-    setNurtureTab("campaigns");
     setDrillListId(null);
+    openPlace(l === "cold" ? { lane: "cold", tab } : { lane: "nurture", tab: "campaigns" });
   }
 
   return (
@@ -784,14 +820,14 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
         onLaneChange={switchLane} onSignOut={onSignOut}
         badges={{engaged:hotCount,inbox:inboxNeedsReply}} hidden={linkedinOn?[]:["linkedin"]}
         notifications={<NotificationBell threads={needsReplyThreads} hotLeads={hotLeads} onOpenThread={goInbox} onOpenLead={openHotLead} />}
-        onNavigate={(value) => { if(value === "queue") setQueueInitialFilter("open"); if (value === "leads") setLeadsPreset("default"); setRecentRepliesContext(null); if (lane === "cold") setTab(value as SdrTab); else { setNurtureTab(value as NurtureTab); if (value !== "automations") setDrillListId(null); } }}>
+        onNavigate={(value) => { if(value === "queue") setQueueInitialFilter("open"); if (value === "leads") setLeadsPreset("default"); setRecentRepliesContext(null); if (lane === "cold") openTab(value as SdrTab); else { openNurtureTab(value as NurtureTab); if (value !== "automations") setDrillListId(null); } }}>
       {lane === "cold" ? (
         <>
-          {tab === "leads" && <LeadsView key={leadsPreset} initialPreset={leadsPreset} user={user} pushToast={push} onGenerated={() => setTab("queue")} />}
+          {tab === "leads" && <LeadsView key={leadsPreset} initialPreset={leadsPreset} user={user} pushToast={push} onGenerated={() => openTab("queue")} />}
           {tab === "queue" && <QueueView key={queueInitialFilter} initialFilter={queueInitialFilter} user={user} mailboxById={mailboxById} pushToast={push} />}
           {tab === "engaged" && <EngagedView pushToast={push} />}
-          {tab === "inbox" && (recentRepliesContext ? <RecentRepliesInbox key={JSON.stringify(recentRepliesContext)} context={recentRepliesContext} onBack={() => { setRecentRepliesContext(null); setTab("dashboard"); }} onOpenThread={goInbox} onOpenProject={setDeepLeadId} /> : <InboxView user={user} pushToast={push} pending={pendingInbox} onConsumed={() => setPendingInbox(null)} onOpenLead={setDeepLeadId} />)}
-          {tab === "dashboard" && <Suspense fallback={<div className="py-12 text-center text-sm text-slate-500">Loading dashboard…</div>}><SdrDashboard user={user} onOpenReplies={(context) => { setRecentRepliesContext(context); setTab("inbox"); }} mailboxes={Object.values(mailboxById)} onNavigate={(target) => { setRecentRepliesContext(null); if(target === "queue-held") {setQueueInitialFilter("held");setTab("queue");} else if(target === "queue-failed") {setQueueInitialFilter("failed");setTab("queue");} else if (target === "leads-bad") { setLeadsPreset("bad"); setTab("leads"); } else if (target === "leads-fresh") { setLeadsPreset("fresh"); setTab("leads"); } else if (["leads", "queue", "inbox", "mailboxes", "templates"].includes(target)) {if(target === "queue") setQueueInitialFilter("open"); if(target === "leads") setLeadsPreset("default"); setTab(target as SdrTab);} }} /></Suspense>}
+          {tab === "inbox" && (recentRepliesContext ? <RecentRepliesInbox key={JSON.stringify(recentRepliesContext)} context={recentRepliesContext} onBack={() => { setRecentRepliesContext(null); openTab("dashboard"); }} onOpenThread={goInbox} onOpenProject={setDeepLeadId} /> : <InboxView user={user} pushToast={push} pending={pendingInbox} onConsumed={() => setPendingInbox(null)} onOpenLead={setDeepLeadId} />)}
+          {tab === "dashboard" && <Suspense fallback={<div className="py-12 text-center text-sm text-slate-500">Loading dashboard…</div>}><SdrDashboard user={user} onOpenReplies={(context) => { setRecentRepliesContext(context); openTab("inbox"); }} mailboxes={Object.values(mailboxById)} onNavigate={(target) => { setRecentRepliesContext(null); if(target === "queue-held") {setQueueInitialFilter("held");openTab("queue");} else if(target === "queue-failed") {setQueueInitialFilter("failed");openTab("queue");} else if (target === "leads-bad") { setLeadsPreset("bad"); openTab("leads"); } else if (target === "leads-fresh") { setLeadsPreset("fresh"); openTab("leads"); } else if (["leads", "queue", "inbox", "mailboxes", "templates"].includes(target)) {if(target === "queue") setQueueInitialFilter("open"); if(target === "leads") setLeadsPreset("default"); openTab(target as SdrTab);} }} /></Suspense>}
           {tab === "mailboxes" && <MailboxesView user={user} />}
           {(tab === "templates" || tab === "sequences") && <MessagingView user={user} pushToast={push} />}
           {tab === "permits" && <PermitsTab pushToast={(m, k) => push(k ?? "success", m)} />}
@@ -804,7 +840,7 @@ function SdrSignedIn({ user, onSignOut }: { user: SdrUser; onSignOut: () => void
           {nurtureTab === "campaigns" && <CampaignsView pushToast={push} />}
           {nurtureTab === "lists" && (
             <ListsView
-              onDrill={(id) => { setDrillListId(id); setNurtureTab("contacts"); }}
+              onDrill={(id) => { setDrillListId(id); openNurtureTab("contacts"); }}
               pushToast={push}
             />
           )}
@@ -854,7 +890,7 @@ function StatCard({
   const a = STAT_ACCENTS[accent];
   return (
     <div className={cn("flex-1 min-w-[140px] rounded-2xl border bg-white px-5 py-4", a.ring)}>
-      <div className={cn("text-3xl font-bold tabular-nums", a.num)}>{value}</div>
+      <div className={cn("text-3xl font-bold tabular-nums", a.num)}>{value.toLocaleString("en-US")}</div>
       <div className="mt-1 text-sm font-medium text-slate-500">{label}</div>
     </div>
   );
@@ -1098,14 +1134,13 @@ function LeadsView({
             return (
               <div
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ring-1 ring-inset",
+                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold ring-1 ring-inset",
                   fresh ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : "bg-amber-50 text-amber-700 ring-amber-200",
                 )}
                 title="How recently the interface pulled the latest lead state from Pipedrive"
               >
-                {fresh ? <CheckCircle2 className="h-3.5 w-3.5" /> : <AlertCircle className="h-3.5 w-3.5" />}
-                {fresh ? "In sync with Pipedrive" : "Sync delayed"}
-                <span className="font-normal opacity-70">· {last ? formatRelative(last) : "—"}</span>
+                {fresh ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" /> : <AlertCircle className="h-3.5 w-3.5 shrink-0" />}
+                <span>{fresh ? "Matches Pipedrive" : "Pipedrive copy is old"} <span className="font-normal">· checked {last ? formatRelative(last) : "at an unknown time"}</span></span>
               </div>
             );
           })()}
@@ -1262,21 +1297,18 @@ function LeadsView({
       ) : (
         <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1260px] border-collapse text-left">
+            <table className="w-full min-w-[1060px] border-collapse text-left">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
                   <LeadTh label="Company / Project" sortKey="lead_title" sort={sort} dir={dir} onSort={toggleSort} />
-                  <th className="px-4 py-3">Contact</th>
-                  <LeadTh label="Stage" sortKey="project_stage" sort={sort} dir={dir} onSort={toggleSort} />
+                  <th className="px-2.5 py-3">Contact</th>
+                  <LeadTh label="Stage" sortKey="project_stage" also={["Trigger", "trigger_type"]} sort={sort} dir={dir} onSort={toggleSort} />
                   <LeadTh label="Score" sortKey="lead_score" sort={sort} dir={dir} onSort={toggleSort} />
-                  <LeadTh label="Project value" sortKey="project_value" sort={sort} dir={dir} onSort={toggleSort} />
-                  <LeadTh label="Bid date" sortKey="bid_date" sort={sort} dir={dir} onSort={toggleSort} />
-                  <LeadTh label="Start date" sortKey="start_date" sort={sort} dir={dir} onSort={toggleSort} />
+                  <LeadTh label="Value" sortKey="project_value" sort={sort} dir={dir} onSort={toggleSort} />
+                  <LeadTh label="Bid date" sortKey="bid_date" also={["Start date", "start_date"]} sort={sort} dir={dir} onSort={toggleSort} />
                   <LeadTh label="Contact status" sortKey="outreach_status" sort={sort} dir={dir} onSort={toggleSort} />
-                  <LeadTh label="Trigger" sortKey="trigger_type" sort={sort} dir={dir} onSort={toggleSort} />
-                  <th className="px-4 py-3">Outreached by</th>
-                  <th className="px-4 py-3" title="Latest real send for THIS lead (Pipedrive sent folder or our interface). Not the contact's any-deal email.">Last outreach</th>
-                  <th className="px-4 py-3 text-right">Action</th>
+                  <th className="px-2.5 py-3" title="The latest email sent for this project, and who sent it. Emails to the same contact about other projects are not counted.">Last outreach</th>
+                  <th className="sticky right-0 bg-slate-50 px-3 py-3 text-right shadow-[-8px_0_8px_-8px_#0f172a26]">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -1400,14 +1432,21 @@ function LeadDetailDrawer({
     sdrApi.leadFilters().then((f) => setStages(f.stages)).catch(() => setStages([]));
   }, []);
 
-  const reload = () => { setReloadKey((k) => k + 1); onChanged?.(); };
+  // Text typed but not saved. Closing asks first, so a stray click outside loses nothing.
+  const typed = useRef(false);
+  const close = () => {
+    if (typed.current && !window.confirm("Close without saving what you typed?")) return;
+    onClose();
+  };
+  const box = useWindowKeys<HTMLDivElement>(close);
+  const reload = () => { typed.current = false; setReloadKey((k) => k + 1); onChanged?.(); };
 
   async function saveStage() {
     if (!stageEdit || stageEdit === detail?.lead?.project_stage) return;
     setSavingStage(true);
     try {
       const r = await sdrApi.updateLeadStage(leadId, stageEdit);
-      pushToast("success", `Stage updated to ${r.project_stage} in Pipedrive${r.trigger_type ? ` (trigger ${r.trigger_type})` : ""}.`);
+      pushToast("success", `Stage updated to ${r.project_stage} in Pipedrive${r.trigger_type ? `. Trigger: ${r.trigger_type}` : ""}.`);
       reload();
     } catch (e) {
       pushToast("error", `Couldn't update stage: ${(e as Error).message}`);
@@ -1435,12 +1474,12 @@ function LeadDetailDrawer({
     }
   }
 
-  // Trigger override — Postgres-only, no Pipedrive write. "" reverts to stage-derived.
+  // Trigger override: saved in this app only, never in Pipedrive. "" follows the stage again.
   async function setTrigger(value: string) {
     setSavingTrigger(true);
     try {
       const r = await sdrApi.setLeadTrigger(leadId, value);
-      pushToast("success", value ? `Trigger set to ${r.trigger_type}.` : "Trigger reverted to stage-derived.");
+      pushToast("success", value ? `Trigger set to ${r.trigger_type}.` : "The trigger follows the project stage again.");
       reload();
     } catch (e) {
       pushToast("error", `Couldn't set trigger: ${(e as Error).message}`);
@@ -1474,7 +1513,7 @@ function LeadDetailDrawer({
       const isReply = e.event_type === "email_replied" || e.event_type === "reply_received";
       items.push({
         kind: "event",
-        label: (isReply ? "Reply received" : e.event_type) + (e.mailbox_email ? ` · ${e.mailbox_email}` : ""),
+        label: eventLabel(e.event_type) + (e.mailbox_email ? ` · ${e.mailbox_email}` : ""),
         at: e.occurred_at,
         tone: isReply ? "rose" : "emerald",
         replied: isReply,
@@ -1490,13 +1529,14 @@ function LeadDetailDrawer({
         at: a.at,
         tone: "indigo",
         actType: a.type,
-        sub: [bits.join(" · "), a.note].filter(Boolean).join(" — ") || null,
+        sub: [bits.join(" · "), activityNote(a.note)].filter(Boolean).join(". ") || null,
       });
     }
-    return items.sort((a, b) => (new Date(b.at || 0).getTime()) - (new Date(a.at || 0).getTime()));
+    return foldRepeats(items.sort((a, b) => (new Date(b.at || 0).getTime()) - (new Date(a.at || 0).getTime())));
   }, [detail]);
 
   const lead = detail?.lead;
+  const checkedEmail = lead?.resolved_email && lead.resolved_email !== lead.person_email ? lead.resolved_email : null;
 
   // Jump to the lead's inbox thread. Resolve it server-side (search the sending mailbox by
   // the contact's address) so it works for any reply; fall back to the overview match.
@@ -1514,16 +1554,26 @@ function LeadDetailDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40" onClick={onClose}>
+    <>
+    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40" onClick={close}>
       <div
-        className="flex h-full w-full max-w-[680px] flex-col bg-white shadow-2xl"
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Lead detail"
+        tabIndex={-1}
+        className="flex h-full w-full max-w-[680px] flex-col bg-white shadow-2xl outline-none"
         onClick={(e) => e.stopPropagation()}
+        onInput={(e) => {
+          const field = e.target as HTMLInputElement;
+          if (field.tagName === "TEXTAREA" || field.type === "text" || field.type === "email") typed.current = field.value.trim() !== "";
+        }}
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-3 bg-gradient-to-r from-brand-800 to-brand-600 px-5 py-4 text-white">
           <div className="min-w-0">
             <div className="text-xs font-semibold uppercase tracking-wide text-brand-100">Lead detail</div>
-            <h3 className="truncate text-lg font-bold">{lead?.lead_title || "Loading…"}</h3>
+            <h3 className="line-clamp-2 text-lg font-bold" title={lead?.lead_title ? displayTitle(lead.lead_title) : undefined}>{lead ? displayTitle(lead.lead_title || "Untitled project") : error ? "Could not open this lead" : "Loading…"}</h3>
             <a
               href={pipedriveLeadUrl(leadId)}
               target="_blank"
@@ -1533,17 +1583,20 @@ function LeadDetailDrawer({
               Open in Pipedrive <ExternalLink className="h-3 w-3" />
             </a>
           </div>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-white/80 hover:bg-white/15 hover:text-white">
-            <X className="h-5 w-5" />
+          <button onClick={close} aria-label="Close" className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-lg text-white/80 hover:bg-white/15 hover:text-white">
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-6 py-5">
           {error ? (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div>
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
+              <p>{error}</p>
+              <button type="button" onClick={() => setReloadKey((k) => k + 1)} className="mt-2 rounded-lg border border-rose-200 bg-white px-3 py-1.5 font-semibold text-rose-700 hover:bg-rose-100">Try again</button>
+            </div>
           ) : !detail ? (
-            <div className="py-12 text-center text-sm text-slate-400">Loading…</div>
+            <div role="status" className="py-12 text-center text-sm text-slate-500">Loading…</div>
           ) : (
             <div className="space-y-5">
               {/* Plain-English Outreach Readiness Banner */}
@@ -1552,36 +1605,55 @@ function LeadDetailDrawer({
                 const verify = (lead.email_verify_status || "").toLowerCase();
                 let tone = "border-emerald-200 bg-emerald-50 text-emerald-900";
                 let headline = "Ready for outreach";
-                let sub = "Fresh lead with a verified email and active outreach trigger.";
-                if (eff === "sequenced") {
+                let sub = "The email address is confirmed and a trigger is set.";
+                let reply = false;
+                if (lead.send_status === "replied") {
+                  tone = "border-emerald-200 bg-emerald-50 text-emerald-900";
+                  headline = "This contact replied";
+                  sub = "Read the reply before you write again.";
+                  reply = true;
+                } else if (lead.send_status === "unsubscribed") {
+                  tone = "border-rose-200 bg-rose-50 text-rose-900";
+                  headline = "Unsubscribed";
+                  sub = "This contact asked for no more emails.";
+                } else if (lead.send_status === "bounced") {
+                  tone = "border-rose-200 bg-rose-50 text-rose-900";
+                  headline = "The last email bounced";
+                  sub = "Check the email address below before you try again.";
+                } else if (eff === "sequenced") {
                   tone = "border-sky-200 bg-sky-50 text-sky-900";
                   headline = "Already in sequence";
-                  sub = lead.send_status ? `Current stage: ${SEND_STAGE_LABEL[lead.send_status] || lead.send_status}.` : "This lead has already been enrolled.";
+                  sub = lead.send_status ? `Now: ${SEND_STAGE_LABEL[lead.send_status] || lead.send_status}.` : "Emails are already set up for this lead.";
                 } else if (eff === "contacted_recent" || eff === "contacted_stale") {
                   tone = "border-amber-200 bg-amber-50 text-amber-900";
-                  headline = eff === "contacted_recent" ? "Recently contacted (cooldown)" : "Previously contacted";
-                  sub = lead.days_since_outgoing != null ? `Contact was emailed ${lead.days_since_outgoing} day${lead.days_since_outgoing === 1 ? "" : "s"} ago in Pipedrive.` : "Prior outreach is recorded in Pipedrive.";
+                  headline = eff === "contacted_recent" ? "Contacted recently" : "Contacted before";
+                  sub = lead.days_since_outgoing != null ? `Last emailed ${daysAgoLabel(lead.days_since_outgoing)}. It may have been about another project.` : "Pipedrive shows an earlier email to this contact.";
                 } else if (lead.email_flag === "email_bad" || verify === "invalid" || verify === "disposable" || !lead.person_email) {
                   tone = "border-rose-200 bg-rose-50 text-rose-900";
                   headline = !lead.person_email ? "Blocked: Missing contact email" : "Blocked: Bad email address";
-                  sub = "Update the contact email below to re-verify and unlock outreach.";
+                  sub = "Fix the contact email below. Outreach opens once the address passes the check.";
                 } else if (!lead.trigger_type) {
                   tone = "border-amber-200 bg-amber-50 text-amber-900";
                   headline = "Blocked: No outreach trigger";
-                  sub = "Set a Project Stage or manual Outreach Trigger below so the system knows which sequence to use.";
+                  sub = "Choose a project stage or a trigger below, so the system knows which emails to send.";
                 } else if (verify === "soft" || verify === "catch_all" || verify === "unknown") {
                   tone = "border-amber-200 bg-amber-50 text-amber-900";
-                  headline = "Catch-all / uncertain email";
-                  sub = "Auto-outreach sends catch-all addresses in small protected batches to prevent bounces.";
+                  headline = "Email address not fully confirmed";
+                  sub = "It could bounce. Automatic outreach sends to these in small batches.";
                 } else if (verify !== "valid") {
                   tone = "border-amber-200 bg-amber-50 text-amber-900";
-                  headline = "Waiting on email verification";
-                  sub = "This address hasn't been verified yet. Save or re-verify below, or wait for the verification pass.";
+                  headline = "Email address not checked yet";
+                  sub = "Check it below, or wait for the automatic check.";
                 }
                 return (
                   <div className={cn("rounded-xl border px-4 py-3 text-sm", tone)}>
                     <div className="font-semibold">{headline}</div>
-                    <div className="mt-0.5 text-xs opacity-90">{sub}</div>
+                    <div className="mt-0.5">{sub}</div>
+                    {reply && (
+                      <button type="button" onClick={viewReply} className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 font-semibold text-emerald-800 hover:bg-emerald-100">
+                        <Reply className="h-4 w-4" aria-hidden="true" /> Open the reply
+                      </button>
+                    )}
                   </div>
                 );
               })()}
@@ -1589,30 +1661,28 @@ function LeadDetailDrawer({
               {/* Snapshot */}
               <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
                 <DrawerField label="Contact" value={lead?.person_name} />
-                <DrawerField label="Email" value={lead?.person_email} />
-                {(lead?.email_verify_status || lead?.resolved_email) && (
-                  <div className="col-span-2">
-                    <dt className="text-xs font-medium text-slate-400">Email verify</dt>
-                    <dd className="mt-0.5 flex items-center gap-2 text-sm font-medium text-slate-800">
-                      <span>{lead.resolved_email || lead.person_email || "—"}</span>
+                <div className="min-w-0">
+                  <dt className="text-xs font-medium text-slate-500">Email</dt>
+                  <dd className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium text-slate-800">
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{lead?.person_email || "—"}</span>
+                    {lead?.email_verify_status && !checkedEmail && (
                       <span
                         className={cn(
                           "rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset",
                           emailVerifyBadgeTone(lead.email_verify_status, lead.email_flag),
                         )}
                       >
-                        {lead.email_flag === "email_bad"
-                          ? lead.email_verify_status || "bad email"
-                          : lead.email_verify_status || "unverified"}
+                        {emailCheckLabel(lead.email_verify_status, lead.email_flag)}
                       </span>
-                    </dd>
-                  </div>
-                )}
+                    )}
+                  </dd>
+                </div>
+                {checkedEmail && <DrawerField label="Address that was checked" value={`${checkedEmail}${lead?.email_verify_status ? ` (${emailCheckLabel(lead.email_verify_status, lead.email_flag).toLowerCase()})` : ""}`} />}
                 <DrawerField
                   label="Trigger"
                   value={
                     lead?.trigger_type
-                      ? `${lead.trigger_type} — ${TRIGGER_LABELS[lead.trigger_type] ?? ""}`
+                      ? `${lead.trigger_type} · ${TRIGGER_LABELS[lead.trigger_type] ?? ""}`
                       : "—"
                   }
                 />
@@ -1630,15 +1700,15 @@ function LeadDetailDrawer({
                 <DrawerField label="Bid date" value={formatDate(lead?.bid_date ?? null)} />
                 <DrawerField label="Start date" value={formatDate(lead?.start_date ?? null)} />
                 <DrawerField
-                  label="Last outreach (this lead)"
+                  label="Last outreach on this project"
                   value={
                     lead?.outreach_sent_at
-                      ? `${formatDate(lead.outreach_sent_at)} · ${lead.outreach_sender_name || lead.outreach_sender_email || lead.outreach_source} · ${lead.outreach_source}`
-                      : "Not outreached"
+                      ? `${formatDate(lead.outreach_sent_at)} · ${lead.outreach_sender_name || lead.outreach_sender_email || lead.outreach_source}`
+                      : "None yet"
                   }
                 />
                 <DrawerField
-                  label="Contact last emailed (any deal)"
+                  label="Contact last emailed, any project"
                   value={daysAgoLabel(lead?.days_since_outgoing)}
                 />
                 {lead?.send_sequence_id && (
@@ -1649,9 +1719,10 @@ function LeadDetailDrawer({
                 )}
               </dl>
 
-              {/* Editable contact email (writes back to Pipedrive + re-verifies in place) */}
-              <div className="rounded-xl border border-slate-200 p-3">
-                <div className="text-xs font-medium text-slate-400">Contact email</div>
+              {/* What staff can change: contact email and stage also write to Pipedrive, the trigger stays in this app. */}
+              <div className="space-y-4 rounded-xl border border-slate-200 p-4">
+              <div>
+                <div className="text-xs font-semibold text-slate-600">Contact email</div>
                 <div className="mt-1.5 flex items-center gap-2">
                   <input
                     type="email"
@@ -1659,28 +1730,29 @@ function LeadDetailDrawer({
                     value={emailEdit}
                     onChange={(e) => setEmailEdit(e.target.value)}
                     placeholder="name@company.com"
-                    className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:border-brand-400 focus:outline-none"
+                    className="min-h-10 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-200"
                   />
                   <button
                     type="button"
                     onClick={saveEmail}
                     disabled={savingEmail || !emailEdit.trim()}
-                    className="rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-40"
+                    className="min-h-10 rounded-lg bg-brand-600 px-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-40"
                   >
-                    {savingEmail ? "Verifying…" : emailEdit.trim().toLowerCase() === (lead?.person_email || "").toLowerCase() ? "Re-verify" : "Save & verify"}
+                    {savingEmail ? "Checking…" : emailEdit.trim().toLowerCase() === (lead?.person_email || "").toLowerCase() ? "Check again" : "Save and check"}
                   </button>
                 </div>
-                <p className="mt-1.5 text-xs text-slate-400">Updates the primary email on the Pipedrive contact and checks deliverability immediately.</p>
+                <p className="mt-1.5 text-xs text-slate-500">Also changes the contact in Pipedrive.</p>
               </div>
 
-              {/* Editable stage (writes back to Pipedrive, re-derives trigger) */}
-              <div className="rounded-xl border border-slate-200 p-3">
-                <div className="text-xs font-medium text-slate-400">Project stage</div>
+              <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <div className="text-xs font-semibold text-slate-600">Project stage</div>
                 <div className="mt-1.5 flex items-center gap-2">
                   <select
+                    aria-label="Project stage"
                     value={stageEdit}
                     onChange={(e) => setStageEdit(e.target.value)}
-                    className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-800"
+                    className="min-h-10 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-medium text-slate-800"
                   >
                     {!stages.some((s) => s.v === stageEdit) && stageEdit && <option value={stageEdit}>{stageEdit}</option>}
                     {stages.map((s) => (
@@ -1690,48 +1762,48 @@ function LeadDetailDrawer({
                   <button
                     onClick={saveStage}
                     disabled={savingStage || !stageEdit || stageEdit === lead?.project_stage}
-                    className="rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-40"
+                    className="min-h-10 rounded-lg bg-brand-600 px-3 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-40"
                   >
                     {savingStage ? "Saving…" : "Save"}
                   </button>
                 </div>
-                <p className="mt-1.5 text-xs text-slate-400">Updates Pipedrive and re-derives the outreach trigger.</p>
+                <p className="mt-1.5 text-xs text-slate-500">Also changes Pipedrive and the trigger.</p>
               </div>
 
-              {/* Trigger override (Postgres-only — does not touch Pipedrive) */}
-              <div className="rounded-xl border border-slate-200 p-3">
+              <div>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-slate-400">Outreach trigger</span>
+                  <span className="text-xs font-semibold text-slate-600">Outreach trigger</span>
                   {lead?.trigger_override && (
-                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-inset ring-amber-200">
-                      manual override
+                    <span className="rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">
+                      Set by hand
                     </span>
                   )}
                 </div>
                 <div className="mt-1.5 flex items-center gap-2">
                   <select
+                    aria-label="Outreach trigger"
                     value={lead?.trigger_override || ""}
                     disabled={savingTrigger}
                     onChange={(e) => setTrigger(e.target.value)}
-                    className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-800"
+                    className="min-h-10 min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-medium text-slate-800"
                   >
-                    <option value="">Auto (from stage{lead?.trigger_type && !lead?.trigger_override ? `: ${lead.trigger_type}` : ""})</option>
+                    <option value="">Follows the stage{lead?.trigger_type && !lead?.trigger_override ? ` (${lead.trigger_type})` : ""}</option>
                     {(["AGC", "LBA", "CM", "PB"] as const).map((t) => (
-                      <option key={t} value={t}>{t} — {TRIGGER_LABELS[t]}</option>
+                      <option key={t} value={t}>{t} · {TRIGGER_LABELS[t]}</option>
                     ))}
                   </select>
                 </div>
-                <p className="mt-1.5 text-xs text-slate-400">
-                  Manual override (stored here, not in Pipedrive). Wins over the stage-derived trigger.
-                </p>
+                <p className="mt-1.5 text-xs text-slate-500">Saves when you choose. Stays in this app, not in Pipedrive.</p>
+              </div>
+              </div>
               </div>
 
               {/* Timeline */}
               <div>
-                <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Activity timeline</div>
+                <h4 className="mb-2 text-sm font-semibold text-slate-800">History</h4>
                 {timeline.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-400">
-                    No outreach activity yet.
+                  <div className="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500">
+                    Nothing sent or logged yet.
                   </div>
                 ) : (
                   <ul className="space-y-2">
@@ -1768,8 +1840,8 @@ function LeadDetailDrawer({
                               )}
                             />
                           )}
-                          <span className={cn("flex-1 text-sm", t.replied ? "font-semibold text-rose-700" : "text-slate-700")}>{t.label}</span>
-                          <span className="text-xs text-slate-400">{formatRelative(t.at)}</span>
+                          <span className={cn("flex-1 text-sm", t.replied ? "font-semibold text-rose-700" : "text-slate-700")}>{displayTitle(t.label)}{t.times > 1 && <span className="text-slate-500"> · {t.times} times</span>}</span>
+                          <span className="whitespace-nowrap text-xs text-slate-500" title={t.at ? new Date(t.at).toLocaleString() : undefined}>{formatRelative(t.at)}</span>
                         </div>
                         {t.sub && <div className="mt-0.5 pl-8 text-xs text-slate-500">{t.sub}</div>}
                         {t.replied && (
@@ -1804,8 +1876,8 @@ function LeadDetailDrawer({
               </div>
             </div>
           )}
-          <OutreachConflict key={`outreach-${leadId}`} leadId={leadId} userId={getUser()?.id||''} isAdmin={getUser()?.role==='admin'} onChanged={reload} />
-          {getUser()?.role === "admin" && <CrmLeadHistory key={leadId} leadId={leadId} />}
+          {!error && <OutreachConflict key={`outreach-${leadId}`} leadId={leadId} userId={getUser()?.id||''} isAdmin={getUser()?.role==='admin'} onChanged={reload} />}
+          {!error && getUser()?.role === "admin" && <CrmLeadHistory key={leadId} leadId={leadId} />}
         </div>
 
         {/* Actions footer */}
@@ -1814,7 +1886,7 @@ function LeadDetailDrawer({
             {showActivity ? (
               <ActivityForm
                 leadId={leadId}
-                onCancel={() => setShowActivity(false)}
+                onCancel={() => { typed.current = false; setShowActivity(false); }}
                 onDone={() => { setShowActivity(false); reload(); pushToast("success", "Activity logged in Pipedrive."); }}
                 onError={(m) => pushToast("error", m)}
               />
@@ -1839,7 +1911,7 @@ function LeadDetailDrawer({
                     <button
                       onClick={() => { onOutreach(lead); onClose(); }}
                       disabled={alreadyOutreached}
-                      title={alreadyOutreached ? "Already outreached — won't re-send" : undefined}
+                      title={alreadyOutreached ? "This lead already got an email from us" : undefined}
                       className={cn(
                         "ml-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-semibold",
                         alreadyOutreached
@@ -1847,7 +1919,7 @@ function LeadDetailDrawer({
                           : "bg-cta-500 text-white hover:bg-cta-600",
                       )}
                     >
-                      {alreadyOutreached ? "Outreached" : "Outreach"}
+                      {alreadyOutreached ? "Already contacted" : "Outreach"}
                       {!alreadyOutreached && <ChevronRight className="h-4 w-4" />}
                     </button>
                   );
@@ -1857,7 +1929,9 @@ function LeadDetailDrawer({
           </div>
         )}
       </div>
+    </div>
 
+      {/* Outside the panel, so a click beside the note closes only the note. */}
       {noteOpen && lead && (
         <PipedriveNoteModal
           lead={lead}
@@ -1866,7 +1940,7 @@ function LeadDetailDrawer({
           onError={(msg) => pushToast("error", msg)}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -1987,11 +2061,18 @@ function PipedriveNoteModal({
       setSaving(false);
     }
   }
+  const close = () => { if (!content.trim() || window.confirm("Close without saving this note?")) onClose(); };
+  const box = useWindowKeys<HTMLDivElement>(close);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={close}>
       <div
-        className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+        ref={box}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Add note to Pipedrive"
+        tabIndex={-1}
+        className="w-full max-w-md outline-none rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-3">
@@ -2000,21 +2081,22 @@ function PipedriveNoteModal({
           </div>
           <div>
             <h3 className="text-base font-bold text-slate-900">Add note to Pipedrive</h3>
-            <p className="text-xs text-slate-500">{lead.lead_title || `Lead #${lead.pipedrive_lead_id}`}</p>
+            <p className="text-xs text-slate-500">{lead.lead_title ? displayTitle(lead.lead_title) : "Untitled project"}</p>
           </div>
         </div>
 
         <textarea
           autoFocus
+          aria-label="Note"
           value={content}
           onChange={(e) => setContent(e.target.value)}
           rows={5}
-          placeholder="Write a note — it'll be added to this lead in Pipedrive, tagged with your name."
+          placeholder="Your name is added to the note."
           className="mt-4 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 placeholder:text-slate-400 focus:border-brand-400 focus:outline-none"
         />
 
         <div className="mt-4 flex justify-end gap-2">
-          <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100">
+          <button onClick={close} className="rounded-lg px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100">
             Cancel
           </button>
           <button
@@ -2033,30 +2115,37 @@ function PipedriveNoteModal({
 function LeadTh({
   label,
   sortKey,
+  also,
   sort,
   dir,
   onSort,
 }: {
   label: string;
   sortKey: LeadSortKey;
+  /** A second value shown in the same column, with its own sort button. */
+  also?: [label: string, sortKey: LeadSortKey];
   sort: LeadSortKey;
   dir: "asc" | "desc";
   onSort: (k: LeadSortKey) => void;
 }) {
-  const active = sort === sortKey;
+  const active = sort === sortKey || sort === also?.[1];
   return (
-    <th className="px-4 py-3">
-      <button
-        onClick={() => onSort(sortKey)}
-        className={cn("inline-flex items-center gap-1 hover:text-slate-800", active && "text-brand-700")}
-      >
-        {label}
-        {active ? (
-          dir === "asc" ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />
-        ) : (
-          <ChevronsUpDown className="h-3.5 w-3.5 text-slate-300" />
-        )}
-      </button>
+    <th className="px-2.5 py-1" aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : "none"}>
+      {([[label, sortKey], ...(also ? [also] : [])] as [string, LeadSortKey][]).map(([name, key]) => (
+        <button
+          key={key}
+          onClick={() => onSort(key)}
+          title={`Sort by ${name.toLowerCase()}`}
+          className={cn("flex items-center gap-1 whitespace-nowrap text-left font-semibold hover:text-slate-900", also && "sdr-compact min-h-7", sort === key && "text-brand-700")}
+        >
+          {name}
+          {sort === key ? (
+            dir === "asc" ? <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" /> : <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+          )}
+        </button>
+      ))}
     </th>
   );
 }
@@ -2090,26 +2179,29 @@ function LeadRow({
   const stop = (e: React.MouseEvent) => e.stopPropagation();
 
   return (
-    <tr className="cursor-pointer text-sm hover:bg-brand-50/40" onClick={onOpen}>
+    <tr className="group cursor-pointer text-sm hover:bg-brand-50" onClick={onOpen}>
       {/* Company / Project */}
-      <td className="px-4 py-3.5 align-top">
-        <div className="font-semibold text-slate-900">{lead.lead_title || "Untitled lead"}</div>
+      <td className="px-2.5 py-3.5 align-top">
+        <button type="button" onClick={(e) => { stop(e); onOpen(); }} className="sdr-compact text-left font-semibold text-slate-900 underline decoration-transparent underline-offset-4 hover:decoration-slate-400">
+          {lead.lead_title || "Untitled lead"}
+        </button>
         <a
           href={pipedriveLeadUrl(lead.pipedrive_lead_id)}
           target="_blank"
           rel="noreferrer"
           onClick={stop}
-          className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-slate-400 hover:text-brand-600"
+          title="Open this project in Pipedrive"
+          className="mt-0.5 flex min-h-6 w-fit items-center gap-1 text-xs font-medium text-slate-500 hover:text-brand-700 hover:underline"
         >
-          Pipedrive <ExternalLink className="h-3 w-3" />
+          Pipedrive <ExternalLink className="h-3 w-3" aria-hidden="true" />
         </a>
       </td>
       {/* Contact */}
-      <td className="px-4 py-3.5 align-top">
+      <td className="min-w-[170px] px-2.5 py-3.5 align-top">
         <div className="text-slate-800">{lead.person_name || "—"}</div>
         {lead.person_email && (
           <div className="flex items-center gap-1.5 text-xs text-slate-400">
-            <span className="truncate">{lead.person_email}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{lead.person_email}</span>
             {lead.email_flag === "email_bad" ? (
               <span className="shrink-0 rounded bg-rose-50 px-1.5 py-0.2 text-[10px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200" title={`Email issue: ${lead.email_verify_status || "bad email"}`}>
                 bad
@@ -2125,8 +2217,21 @@ function LeadRow({
         )}
       </td>
       {/* Stage */}
-      <td className="px-4 py-3.5 align-top text-slate-600">
-        {lead.project_stage || "—"}
+      <td className="px-2.5 py-3.5 align-top text-slate-600">
+        <span className="block">{lead.project_stage || "—"}</span>
+        {lead.trigger_type ? (
+          <span
+            title={`Trigger: ${TRIGGER_LABELS[lead.trigger_type] ?? lead.trigger_type}`}
+            className={cn(
+              "mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset",
+              TRIGGER_COLORS[lead.trigger_type],
+            )}
+          >
+            {lead.trigger_type}
+          </span>
+        ) : (
+          <span className="text-xs text-slate-500">no trigger</span>
+        )}
         {/^\s*bid invite/i.test(lead.lead_origin || "") && (
           <div className="mt-1">
             <span className="inline-block rounded bg-sky-50 px-1.5 py-0.5 text-[11px] font-medium text-sky-700" data-bid-invite-chip>
@@ -2136,7 +2241,7 @@ function LeadRow({
         )}
       </td>
       {/* Lead score (Pipedrive) — priority signal */}
-      <td className="px-4 py-3.5 align-top whitespace-nowrap">
+      <td className="px-2.5 py-3.5 align-top whitespace-nowrap">
         {lead.lead_score == null ? (
           <span className="text-slate-300">—</span>
         ) : (
@@ -2159,7 +2264,7 @@ function LeadRow({
       {/* Project value — construction budget from the CMD sheet's "Confirmed Value" column.
           Blank rather than $0 when unknown: 4 of the July rows carried text like "na", and
           reading those as zero would imply a tiny job rather than a missing figure. */}
-      <td className="px-4 py-3.5 align-top whitespace-nowrap tabular-nums text-slate-600">
+      <td className="px-2.5 py-3.5 align-top whitespace-nowrap tabular-nums text-slate-600">
         {lead.project_value == null ? (
           <span className="text-slate-300">—</span>
         ) : (
@@ -2168,13 +2273,14 @@ function LeadRow({
           </span>
         )}
       </td>
-      {/* Bid date */}
-      <td className="px-4 py-3.5 align-top whitespace-nowrap text-slate-600">{formatDate(lead.bid_date)}</td>
-      {/* Start date */}
-      <td className="px-4 py-3.5 align-top whitespace-nowrap text-slate-600">{formatDate(lead.start_date)}</td>
+      {/* Bid and start dates */}
+      <td className="px-2.5 py-3.5 align-top whitespace-nowrap text-slate-600">
+        <span className="block"><span className="inline-block w-10 text-xs text-slate-500">Bid</span>{formatDate(lead.bid_date)}</span>
+        <span className="block"><span className="inline-block w-10 text-xs text-slate-500">Start</span>{formatDate(lead.start_date)}</span>
+      </td>
       {/* Contact status (+ sequence stage when enrolled via our system) */}
-      <td className="px-4 py-3.5 align-top">
-        <OutreachBadge status={lead.outreach_status} days={lead.days_since_outgoing} sendStatus={lead.send_status} />
+      <td className="px-2.5 py-3.5 align-top">
+        <OutreachBadge status={lead.outreach_status} days={lead.days_since_outgoing} sendStatus={lead.send_status} stacked />
         {stageLabel && failureSupersededByLaterEmail(lead) ? (
           <div className="mt-1 text-xs text-slate-500">
             Earlier app send failed{lead.send_sent_at ? ` · ${formatRelative(lead.send_sent_at)}` : ""}
@@ -2193,57 +2299,30 @@ function LeadRow({
           </div>
         )}
       </td>
-      {/* Trigger */}
-      <td className="px-4 py-3.5 align-top">
-        {lead.trigger_type ? (
-          <span
-            title={TRIGGER_LABELS[lead.trigger_type] ?? undefined}
-            className={cn(
-              "rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset",
-              TRIGGER_COLORS[lead.trigger_type],
-            )}
-          >
-            {lead.trigger_type}
-          </span>
-        ) : (
-          <span className="text-xs text-slate-400">none</span>
-        )}
-      </td>
-      {/* Outreach / owner. Only OUR system sending counts as "outreached" (lead-level
+      {/* Last outreach: when, by whom, and from where. Only OUR system sending counts as "outreached" (lead-level
           truth). Otherwise we only know the Pipedrive owner — shown clearly as owner,
           never as proof this lead was outreached (the contact-level email lives in the
           status badge + "Contact last emailed" column). */}
-      <td className="px-4 py-3.5 align-top text-slate-600">
+      {/* The date is the latest real send for THIS lead (sdr_outreach_log), lead-level truth.
+          Replaces the person-level "Contact emailed (any deal)" that bled across every lead a
+          contact sits on. Person-level signal now lives in the drawer. */}
+      <td className="px-2.5 py-3.5 align-top text-slate-600">
+        <span className="block whitespace-nowrap" title={lead.outreach_sent_at ? `${formatDate(lead.outreach_sent_at)} · ${lead.outreach_source}` : "No email recorded for this project"}>
+          {lead.outreach_sent_at ? daysAgoLabel(daysFromIso(lead.outreach_sent_at)) : <span className="text-slate-500">Not emailed</span>}
+        </span>
         {(() => {
           const a = outreachAttribution(lead);
-          if (!a) return <span className="text-slate-300" title="No send recorded for this lead">—</span>;
-          return (
-            <span title={a.title}>
-              {a.who} <span className="text-xs text-slate-400">· {a.src}</span>
-            </span>
-          );
+          return a && <span className="block text-xs text-slate-500" title={a.title}>{a.who} · {a.src}</span>;
         })()}
       </td>
-      {/* Last outreach — latest real send for THIS lead (sdr_outreach_log), lead-level
-          truth. Replaces the person-level "Contact emailed (any deal)" that bled across
-          every lead a contact sits on. Person-level signal now lives in the drawer. */}
-      <td
-        className="px-4 py-3.5 align-top text-slate-600"
-        title={lead.outreach_sent_at ? `${formatDate(lead.outreach_sent_at)} · ${lead.outreach_source}` : "No send recorded for this lead"}
-      >
-        {lead.outreach_sent_at ? (
-          daysAgoLabel(daysFromIso(lead.outreach_sent_at))
-        ) : (
-          <span className="text-slate-300">Not outreached</span>
-        )}
-      </td>
       {/* Action */}
-      <td className="px-4 py-3.5 align-top text-right">
+      <td className="sticky right-0 bg-white px-2.5 py-3.5 text-right align-top shadow-[-8px_0_8px_-8px_#0f172a26] group-hover:bg-brand-50">
         <div className="inline-flex items-center gap-1.5">
           <button
             onClick={(e) => { stop(e); onNote(); }}
             title="Add a note to this lead in Pipedrive"
-            className="inline-flex items-center rounded-lg border border-slate-200 bg-white p-2 text-slate-500 hover:bg-slate-50 hover:text-brand-700"
+            aria-label={`Add a Pipedrive note to ${lead.lead_title || "this lead"}`}
+            className="inline-flex min-w-11 items-center justify-center rounded-lg border border-slate-200 bg-white p-2 text-slate-500 hover:bg-slate-50 hover:text-brand-700"
           >
             <StickyNote className="h-4 w-4" />
           </button>
@@ -2252,7 +2331,7 @@ function LeadRow({
             disabled={!hasTrigger || busy || alreadyOutreached}
             title={
               alreadyOutreached
-                ? "Already outreached — won't re-send"
+                ? "Already emailed, so it can't be sent again"
                 : hasTrigger
                   ? undefined
                   : "Set a Trigger (AGC/LBA/CM/PB) on this lead in Pipedrive first."
@@ -2260,14 +2339,14 @@ function LeadRow({
             className={cn(
               "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors",
               alreadyOutreached || !hasTrigger
-                ? "cursor-not-allowed bg-slate-100 text-slate-400"
+                ? "cursor-not-allowed bg-slate-100 text-slate-500"
                 : fresh
                   ? "bg-cta-500 text-white hover:bg-cta-600"
                   : "border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100",
               busy && "opacity-60",
             )}
           >
-            {busy ? "Creating…" : alreadyOutreached ? "Outreached" : fresh ? "Outreach" : "Review"}
+            {busy ? "Creating…" : alreadyOutreached ? "Emailed" : fresh ? "Outreach" : "Review"}
             {!busy && !alreadyOutreached && <ChevronRight className="h-4 w-4" />}
           </button>
         </div>
@@ -2288,10 +2367,16 @@ function OutreachConfirmModal({
   onConfirm: () => void;
 }) {
   const days = lead.days_since_outgoing;
+  const box = useWindowKeys<HTMLDivElement>(onCancel);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onCancel}>
       <div
-        className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-6 shadow-xl"
+        ref={box}
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Contact this lead again?"
+        tabIndex={-1}
+        className="w-full max-w-md outline-none rounded-2xl border border-amber-200 bg-white p-6 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start gap-3">
@@ -2299,14 +2384,11 @@ function OutreachConfirmModal({
             <AlertTriangle className="h-5 w-5 text-amber-600" />
           </div>
           <div>
-            <h3 className="text-base font-bold text-slate-900">Are you sure?</h3>
+            <h3 className="text-base font-bold text-slate-900">Contact this lead again?</h3>
             <p className="mt-1 text-sm text-slate-600">
-              <span className="font-semibold">{lead.lead_title || "This lead"}</span> is already marked as{" "}
-              <span className="font-semibold">
-                {lead.outreach_status === "sequenced" ? "in an Apollo sequence" : "outreached"}
-              </span>
-              {typeof days === "number" ? ` (last emailed ${days}d ago)` : ""}. Check the lead on Pipedrive before
-              sending again.
+              <span className="font-semibold">{lead.lead_title ? displayTitle(lead.lead_title) : "This lead"}</span>{" "}
+              {lead.outreach_status === "sequenced" ? "is already getting emails from Apollo" : "was already contacted"}
+              {typeof days === "number" ? `, last ${daysAgoLabel(days)}` : ""}. Check it in Pipedrive first.
             </p>
           </div>
         </div>
@@ -2317,7 +2399,7 @@ function OutreachConfirmModal({
           rel="noreferrer"
           className="mt-4 inline-flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm font-semibold text-brand-700 hover:bg-brand-100"
         >
-          Check lead on Pipedrive <ExternalLink className="h-4 w-4" />
+          Open in Pipedrive <ExternalLink className="h-4 w-4" />
         </a>
 
         <div className="mt-6 flex justify-end gap-2">
@@ -2331,7 +2413,7 @@ function OutreachConfirmModal({
             onClick={onConfirm}
             className="rounded-lg bg-cta-500 px-4 py-2 text-sm font-semibold text-white hover:bg-cta-600"
           >
-            Outreach anyway
+            Contact anyway
           </button>
         </div>
       </div>
@@ -2411,14 +2493,9 @@ function QueueView({
   }, [drafts, statusFilter]);
 
   const counts = useMemo(() => {
-    const c = { open: 0, pending: 0, held: 0, automatic: 0 };
-    for (const d of drafts || []) {
-      if (["pending", "approved", "edited"].includes(d.status)) c.open++;
-      if (isHeld(d)) c.held++;
-      else if (d.status === "pending" && d.enrollment_status) c.automatic++;
-      else if (d.status === "pending") c.pending++;
-    }
-    return c;
+    const groups = queueGroups((drafts || []).filter((d) => ["pending", "approved", "edited"].includes(d.status)));
+    const size = (id: string) => groups.find((group) => group.id === id)?.drafts.length ?? 0;
+    return { pending: size("ready"), held: size("held"), automatic: size("retrying") };
   }, [drafts]);
 
   async function onApprove(draft: SdrDraft) {
@@ -2488,9 +2565,10 @@ function QueueView({
     const id=draft.id;
     setBusyId(id);
     try {
-      await sdrApi.patchDraft(id, { subject, body }, draft);
+      const { draft: saved } = await sdrApi.patchDraft(id, { subject, body }, draft);
       pushToast("success", "Edits saved.");
       await load();
+      return saved;
     } catch (e) {
       pushToast("error", `Save failed: ${(e as Error).message}`);
     } finally {
@@ -2603,14 +2681,15 @@ function QueueView({
   return (
     <div>
       <SuiteBanner className="mb-5" title={statusFilter === "held" ? "Held for review" : statusFilter === "failed" ? "Recent failed drafts" : "Outreach queue"}>
-        Counts for the loaded {statusFilter === "failed" ? "failed-draft" : statusFilter === "open" ? "open-draft" : statusFilter === "held" ? "held-draft" : "recent-draft"} view. {statusFilter === "all" ? "Latest 200 drafts; older history is not shown." : hasMore ? "Showing the latest 250 matching drafts. More matching drafts exist." : ""}
+        {statusFilter === "failed" ? "First emails that could not be sent." : statusFilter === "held" ? "The system stopped these before sending. Each one says what to check." : statusFilter === "all" ? "Every draft, newest first." : "First emails that need your decision before they go out."}{" "}
+        {statusFilter === "all" ? "Shows the latest 200. Older drafts are not listed." : hasMore ? "Shows the latest 250. There are more." : ""}
       </SuiteBanner>
-      {drafts && statusFilter !== "failed" && (
+      {drafts && statusFilter !== "failed" && statusFilter !== "held" && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-          <StatTile label="Open" value={counts.open} icon={<Inbox className="h-4 w-4" />} tone="indigo" />
-          <StatTile label="Awaiting review" value={counts.pending} icon={<ListChecks className="h-4 w-4" />} tone="slate" />
-          <StatTile label="Automatic checks" value={counts.automatic} icon={<Send className="h-4 w-4" />} tone="emerald" />
-          <StatTile label="Held for review" value={counts.held} icon={<XCircle className="h-4 w-4" />} tone="rose" />
+          <StatTile label="Ready to approve" value={counts.pending} icon={<ListChecks className="h-4 w-4" />} tone="indigo" />
+          <StatTile label="Held for review" value={counts.held} icon={<AlertCircle className="h-4 w-4" />} tone="rose" />
+          <StatTile label="Retrying automatically" value={counts.automatic} icon={<RefreshCw className="h-4 w-4" />} tone="slate" />
+          <StatTile label="Scheduled to send" value={scheduled.length} icon={<Clock className="h-4 w-4" />} tone="emerald" />
         </div>
       )}
       {drafts && statusFilter !== "failed" && autoSendQueueNote(queueSettings, counts.pending) && (
@@ -2619,47 +2698,55 @@ function QueueView({
 
       {drafts && statusFilter === "failed" && <p className="mb-4 inline-flex rounded-lg bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-800">{drafts.length} matching failed drafts</p>}
 
-      {/* Scheduled to send — enrolled in Apollo, waiting on the sending schedule / daily cap. */}
+      {/* Scheduled to send — enrolled in Apollo, waiting on the sending schedule / daily cap. Folded:
+          nothing here needs a decision, and it used to push the drafts that do below the screen. */}
       {statusFilter !== "failed" && statusFilter !== "held" && scheduled.length > 0 && (
-        <div className="mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-          <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
-            <Clock className="h-4 w-4 text-amber-500" />
-            <span className="text-sm font-semibold text-slate-900">Scheduled to send</span>
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">{scheduled.length}</span>
-            <span className="ml-auto text-xs text-slate-400">Enrolled in Apollo, waiting on the schedule + daily cap</span>
-          </div>
-          <ul className="divide-y divide-slate-100">
-            {scheduled.slice(0, 25).map((s, i) => (
-              <li
-                key={i}
-                onClick={() => s.lead && setDetailLeadId(s.lead.lead_id)}
-                className={cn("flex items-center gap-3 px-4 py-2.5 text-sm", s.lead && "cursor-pointer hover:bg-slate-50")}
-              >
-                {s.lead?.trigger_type && (
-                  <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset", TRIGGER_COLORS[s.lead.trigger_type])}>
-                    {s.lead.trigger_type}
+        <details className="group mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+          <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2 px-4 py-2.5 hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
+            <ChevronRight className="h-4 w-4 text-slate-500 transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+            <span className="text-sm font-semibold text-slate-900">Scheduled to send ({scheduled.length})</span>
+            <span className="text-xs text-slate-600">Approved emails waiting for their send time. Nothing to do here.</span>
+          </summary>
+          <ul className="divide-y divide-slate-100 border-t border-slate-100">
+            {scheduled.map((s, i) => {
+              const row = (
+                <>
+                  {s.lead?.trigger_type && (
+                    <span className={cn("rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset", TRIGGER_COLORS[s.lead.trigger_type])} title={TRIGGER_LABELS[s.lead.trigger_type]}>
+                      {s.lead.trigger_type}
+                    </span>
+                  )}
+                  {s.step != null && (
+                    <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">Email {s.step}</span>
+                  )}
+                  <span className="min-w-0 flex-1 truncate text-slate-800">
+                    {s.lead?.lead_title || s.to_email || "(unknown)"}
                   </span>
-                )}
-                {s.step != null && (
-                  <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">Step {s.step}</span>
-                )}
-                <span className="min-w-0 flex-1 truncate text-slate-800">
-                  {s.lead?.lead_title || s.to_email || "(unknown)"}
-                </span>
-                <span className="hidden shrink-0 truncate text-xs text-slate-400 sm:block">{s.to_email}</span>
-                <span className="shrink-0 text-xs text-slate-500">{s.from_email?.split("@")[0]}</span>
-                <span className="shrink-0 text-xs font-medium text-amber-600" title={s.due_at || ""}>
-                  {s.due_at ? formatRelative(s.due_at) : "soon"}
-                </span>
-              </li>
-            ))}
+                  <span className="hidden min-w-0 truncate text-xs text-slate-500 lg:block">{s.to_email}</span>
+                  <span className="hidden shrink-0 text-xs text-slate-500 sm:block" title={`Sent from ${s.from_email || "an unknown mailbox"}`}>from {s.from_email?.split("@")[0]}</span>
+                  <span className="shrink-0 text-xs font-medium text-amber-700" title={s.due_at ? `${new Date(s.due_at).toLocaleString("en-US", { timeZone: "America/Chicago" })} CT` : ""}>
+                    {s.due_at ? formatRelative(s.due_at) : "soon"}
+                  </span>
+                </>
+              );
+              return (
+                <li key={i}>
+                  {s.lead ? (
+                    <button type="button" onClick={() => setDetailLeadId(s.lead!.lead_id)} className="flex w-full items-center gap-3 px-4 py-2 text-left text-sm hover:bg-slate-50 focus-visible:-outline-offset-2">{row}</button>
+                  ) : (
+                    <div className="flex min-h-11 items-center gap-3 px-4 py-2 text-sm">{row}</div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
-        </div>
+        </details>
       )}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Which drafts to show">
           <button
             onClick={() => setStatusFilter("open")}
+            aria-pressed={statusFilter === "open"}
             className={cn(
               "rounded-xl px-3 py-1.5 text-sm font-semibold",
               statusFilter === "open" ? "bg-brand-100 text-brand-700" : "bg-slate-100 text-slate-600 hover:bg-slate-200",
@@ -2667,10 +2754,11 @@ function QueueView({
           >
             Open
           </button>
-          <button type="button" onClick={()=>setStatusFilter("held")} className={cn("min-h-11 rounded-xl px-3 py-1.5 text-sm font-semibold",statusFilter === "held" ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-600 hover:bg-slate-200")}>Held for review</button>
-          <button type="button" onClick={()=>setStatusFilter("failed")} className={cn("min-h-11 rounded-xl px-3 py-1.5 text-sm font-semibold",statusFilter === "failed" ? "bg-rose-100 text-rose-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200")}>Recent failures</button>
+          <button type="button" aria-pressed={statusFilter === "held"} onClick={()=>setStatusFilter("held")} className={cn("min-h-11 rounded-xl px-3 py-1.5 text-sm font-semibold",statusFilter === "held" ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-600 hover:bg-slate-200")}>Held for review</button>
+          <button type="button" aria-pressed={statusFilter === "failed"} onClick={()=>setStatusFilter("failed")} className={cn("min-h-11 rounded-xl px-3 py-1.5 text-sm font-semibold",statusFilter === "failed" ? "bg-rose-100 text-rose-800" : "bg-slate-100 text-slate-600 hover:bg-slate-200")}>Recent failures</button>
           <button
             onClick={() => setStatusFilter("all")}
+            aria-pressed={statusFilter === "all"}
             className={cn(
               "rounded-xl px-3 py-1.5 text-sm font-semibold",
               statusFilter === "all" ? "bg-brand-100 text-brand-700" : "bg-slate-100 text-slate-600 hover:bg-slate-200",
@@ -2680,7 +2768,7 @@ function QueueView({
           </button>
         </div>
         <div className="flex items-center gap-2 text-xs text-slate-400">
-          <span>Auto-refreshes every minute</span>
+          <span>Updates by itself every minute</span>
           <button
             onClick={load}
             className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-600 hover:text-slate-900 hover:bg-slate-50 flex items-center gap-2"
@@ -2711,14 +2799,14 @@ function QueueView({
 
       {drafts && filtered.length > 0 && openSelectable.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-slate-600">
+          <label className="inline-flex min-h-8 cursor-pointer items-center gap-2 text-xs font-medium text-slate-600 max-lg:min-h-11">
             <input
               type="checkbox"
               checked={selectedDrafts.length > 0 && selectedDrafts.length === openSelectable.length}
               onChange={(e) => setSelectedIds(e.target.checked ? new Set(openSelectable.map((d) => d.id)) : new Set())}
               disabled={!!bulkProgress}
             />
-            {selectedDrafts.length > 0 ? `${selectedDrafts.length} selected` : `Select eligible drafts (${openSelectable.length})`}
+            {selectedDrafts.length > 0 ? `${selectedDrafts.length} selected` : `Select all drafts that are ready to approve (${openSelectable.length})`}
           </label>
           {selectedDrafts.length > 0 && (
             <>
@@ -2751,8 +2839,15 @@ function QueueView({
         </div>
       )}
 
-      <div className="space-y-2">
-        {filtered.map((d) => (
+      {(statusFilter === "open" ? queueGroups(filtered) : [{ id: "list", title: "", note: "", drafts: filtered }]).map((group) => (
+      <section key={group.id} aria-label={group.title || undefined} className="mb-6 space-y-2">
+        {group.title && (
+          <div className="flex flex-wrap items-baseline gap-x-2 px-1">
+            <h2 className="text-base font-semibold text-slate-900">{group.title} ({group.drafts.length})</h2>
+            <p className="text-xs text-slate-600">{group.note}</p>
+          </div>
+        )}
+        {group.drafts.map((d) => (
           <DraftRow
             key={d.id}
             draft={d}
@@ -2773,7 +2868,8 @@ function QueueView({
             onSetSequenceId={onSetSequenceId}
           />
         ))}
-      </div>
+      </section>
+      ))}
 
       {detailLeadId && (
         <LeadDetailDrawer
@@ -2817,7 +2913,7 @@ export function DraftRow({
   onSelect?: () => void;
   onApprove: (draft: SdrDraft) => void;
   onReject: (draft: SdrDraft, reason: string) => void;
-  onSaveEdit: (draft: SdrDraft, subject: string, body: string) => void;
+  onSaveEdit: (draft: SdrDraft, subject: string, body: string) => void | Promise<SdrDraft | undefined>;
   onSaveAndSend?: (draft: SdrDraft, subject: string, body: string) => void;
   onRefresh: (draft: SdrDraft) => void;
   onSetSequenceId: (draft: SdrDraft, sequenceId: string) => void;
@@ -2840,6 +2936,14 @@ export function DraftRow({
   }
 
   const dirty = subject !== draft.subject || body !== draft.body;
+  // Folding a row must not lose what was typed: only reload the text when nothing is unsaved.
+  const unsaved = subject !== reviewed.draft.subject || body !== reviewed.draft.body;
+  const fieldId = useId();
+  async function saveEdits() {
+    const saved = await onSaveEdit(draft, subject, body);
+    // Our own save is not "someone else changed this draft".
+    if (saved) { setReviewed({ draft: { ...draft, ...saved }, mailbox }); setSubject(saved.subject); setBody(saved.body); }
+  }
   const canSend = !stale && ["pending", "approved", "edited"].includes(draft.status);
   const leadTitle = (draft.metadata as { pipedrive_lead_title?: string })?.pipedrive_lead_title;
 
@@ -2847,11 +2951,11 @@ export function DraftRow({
     <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
       <div className="flex items-center hover:bg-slate-50">
         {onSelect && (
-          <label className="flex items-center pl-4 pr-1 py-3 cursor-pointer" onClick={(e) => e.stopPropagation()}>
-            <input type="checkbox" checked={Boolean(selected)} onChange={onSelect} disabled={busy} aria-label={`Select draft for ${draft.contact_email_snapshot}`} />
+          <label className="flex min-h-11 items-center pl-4 pr-3 cursor-pointer">
+            <input type="checkbox" className="h-4 w-4" checked={Boolean(selected)} onChange={onSelect} disabled={busy} aria-label={`Select draft for ${draft.contact_email_snapshot}`} />
           </label>
         )}
-        <button onClick={()=>{if(!expanded)loadCurrentDraft();onToggle();}} className="flex-1 min-w-0 px-4 py-3 flex items-center gap-3 text-left">
+        <button aria-expanded={expanded} onClick={()=>{if(!expanded&&!unsaved)loadCurrentDraft();onToggle();}} className="flex-1 min-w-0 px-4 py-3 flex items-center gap-3 text-left focus-visible:-outline-offset-2">
         {expanded ? (
           <ChevronDown className="h-4 w-4 text-slate-400 flex-shrink-0" />
         ) : (
@@ -2861,7 +2965,7 @@ export function DraftRow({
           {draft.trigger_type}
         </span>
         <span className={cn("text-xs font-semibold px-2 py-0.5 rounded-full", STATUS_COLORS[draft.status])}>
-          {isHeld(draft) ? 'held' : draft.status === 'sent' ? 'enrolled' : draft.status}
+          {draftStatusLabel(draft)}
         </span>
         <OutreachBadge status={draft.outreach_status} days={draft.days_since_outgoing} />
         <div className="flex-1 min-w-0">
@@ -2871,19 +2975,22 @@ export function DraftRow({
           <div className="text-xs text-slate-500 truncate">
             {draft.contact_email_snapshot} · {TRIGGER_LABELS[draft.trigger_type]} · {formatRelative(draft.created_at)}
           </div>
+          {!expanded && isHeld(draft) && enrollmentNote(draft.enrollment_category) && (
+            <div className="text-xs text-amber-800 line-clamp-2">{enrollmentNote(draft.enrollment_category)}</div>
+          )}
+          {!expanded && unsaved && <div className="text-xs font-semibold text-brand-700">Unsaved edits. Open to finish.</div>}
         </div>
+      </button>
         <a
           href={pipedriveLeadUrl(draft.pipedrive_lead_id)}
           target="_blank"
           rel="noreferrer"
-          onClick={(e) => e.stopPropagation()}
-          title="Open lead in Pipedrive"
-          className="flex items-center gap-1 text-xs text-slate-400 hover:text-brand-600 flex-shrink-0"
+          title="Open this project in Pipedrive"
+          className="flex min-h-11 flex-shrink-0 items-center gap-1 px-4 text-xs text-slate-600 hover:text-brand-700 hover:underline"
         >
-          <ExternalLink className="h-3.5 w-3.5" />
+          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
           Pipedrive
         </a>
-      </button>
       </div>
 
       {expanded && (
@@ -2900,8 +3007,9 @@ export function DraftRow({
           </section>
           {stale && <div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">This draft changed while you were reviewing it. Your text is preserved below. Copy any unsaved edits before loading the current version. <button className="underline font-semibold" onClick={loadCurrentDraft}>Load current draft</button></div>}
           <div>
-            <label className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Subject</label>
+            <label htmlFor={`${fieldId}-subject`} className="text-xs font-semibold text-slate-600">Subject</label>
             <input
+              id={`${fieldId}-subject`}
               type="text"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
@@ -2910,8 +3018,9 @@ export function DraftRow({
             />
           </div>
           <div>
-            <label className="text-xs font-semibold text-slate-500 uppercase tracking-wide">Body</label>
+            <label htmlFor={`${fieldId}-body`} className="text-xs font-semibold text-slate-600">Message</label>
             <textarea
+              id={`${fieldId}-body`}
               value={body}
               onChange={(e) => setBody(e.target.value)}
               disabled={!canSend || busy}
@@ -2936,7 +3045,7 @@ export function DraftRow({
             {draft.enrollment_status && draft.enrollment_status !== 'accepted' && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
               <strong>{draft.enrollment_status==='pending'?'Waiting for a safe retry':draft.enrollment_status==='running'?'Checking enrollment':draft.enrollment_status==='exhausted'?'Retry limit reached':'Needs review before sending'}</strong>
               <div>{enrollmentNote(draft.enrollment_category)}</div>
-              <div>{draft.enrollment_attempts||0} attempt(s){draft.enrollment_first_attempt_at?` · First attempt ${new Date(draft.enrollment_first_attempt_at).toLocaleDateString('en-US',{timeZone:'America/Chicago'})}`:''}</div>
+              <div>Tried {draft.enrollment_attempts||0} {draft.enrollment_attempts===1?'time':'times'}{draft.enrollment_first_attempt_at?` · First attempt ${new Date(draft.enrollment_first_attempt_at).toLocaleDateString('en-US',{timeZone:'America/Chicago'})}`:''}</div>
               {draft.enrollment_next_retry_at&&<div>Next check: {new Date(draft.enrollment_next_retry_at).toLocaleString('en-US',{timeZone:'America/Chicago'})} CT</div>}
             </div>}
             {draft.reject_reason && <div>Reject reason: <span className="italic">{draft.reject_reason}</span></div>}
@@ -3002,6 +3111,7 @@ export function DraftRow({
               <XCircle className="h-4 w-4 text-rose-600 flex-shrink-0" />
               <input
                 type="text"
+                aria-label="Reason for rejecting"
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
                 placeholder="Why is this draft being rejected?"
@@ -3061,7 +3171,7 @@ export function DraftRow({
               <div className="flex items-center gap-2">
                 {dirty && (
                   <button
-                    onClick={() => onSaveEdit(draft,subject, body)}
+                    onClick={() => void saveEdits()}
                     disabled={busy || stale}
                     className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
                   >
@@ -3281,55 +3391,61 @@ function EngagedView({ pushToast }: { pushToast: (kind: "success" | "error", tex
   return (
     <div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
-        <StatTile label="Current sent projects" value={summary.leads.length} icon={<Send className="h-4 w-4" />} tone="indigo" />
-        <StatTile label="Priority projects" value={hot.length} icon={<Flame className="h-4 w-4" />} tone="rose" />
+        <StatTile label="Projects emailed" value={summary.leads.length} icon={<Send className="h-4 w-4" />} tone="indigo" />
+        <StatTile label="Worth a call now" value={hot.length} icon={<Flame className="h-4 w-4" />} tone="rose" />
         <StatTile
-          label="Clicks · 96h"
+          label="Clicks, last 4 days"
           value={summary.leads.reduce((a, l) => a + l.clicks, 0)}
           icon={<MousePointerClick className="h-4 w-4" />}
           tone="emerald"
         />
         <StatTile
-          label="Replies · 96h"
+          label="Replies, last 4 days"
           value={summary.leads.reduce((a, l) => a + l.replies, 0)}
           icon={<Reply className="h-4 w-4" />}
           tone="emerald"
         />
       </div>
 
-      <p className="mb-4 text-xs text-slate-500">
-        One current recipient per project. Counts use attributed messages in the last 96 hours; unknown and historical-recipient activity is excluded.
-        Opens and clicks are engagement signals, not confirmed interest. Dismiss hides this draft for you; it does not complete a task or stop outreach.
-        {summary.leads.some(l => l.priority_exclusion) && ` ${summary.leads.filter(l => l.priority_exclusion).length} projects are excluded from Priority because outreach is held, provider state is unverified, a reply is recorded, or the send is inactive.`}
-      </p>
+      <div className="mb-4 text-sm text-slate-600">
+        <p>People who opened our email 3 or more times, or clicked a link, in the last 4 days and have not replied yet.</p>
+        <details>
+          <summary className="w-fit cursor-pointer py-2 text-xs underline underline-offset-4">How this list works</summary>
+          <ul className="list-disc space-y-0.5 pl-5 text-xs">
+            <li>An open or a click is a hint. It does not prove the person is interested.</li>
+            <li>Each project counts once, for its current contact. Opens we cannot match to that contact are left out.</li>
+            <li>Hide removes a project from your list only. It does not finish a task or stop the emails.</li>
+            {summary.leads.some(l => l.priority_exclusion) && <li>{summary.leads.filter(l => l.priority_exclusion).length} projects are left out because outreach is on hold, the sending status could not be confirmed, they already replied, or their emails have stopped.</li>}
+          </ul>
+        </details>
+      </div>
       {summary.leads.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-12 text-center">
           <Flame className="h-8 w-8 text-slate-300 mx-auto mb-3" />
-          <div className="text-sm font-semibold text-slate-700">No verified current sent projects</div>
+          <div className="text-sm font-semibold text-slate-700">No emailed projects to show</div>
           <p className="text-xs text-slate-500 mt-1">
-            Current CRM projects appear here once their sent messages and recipients can be verified.
+            Projects appear here once we can confirm the email was sent and who received it.
           </p>
         </div>
       ) : (
         <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
-            <div className="text-sm font-semibold text-slate-900">Recent engagement</div>
+            <h2 className="text-sm font-semibold text-slate-900">Worth a call now ({hot.length})</h2>
             <div className="flex items-center gap-3">
               {hiddenCount > 0 && (
                 <button
                   onClick={restoreDismissed}
-                  className="text-xs font-medium text-slate-400 hover:text-brand-600"
-                  title="Restore dismissed priority items"
+                  className="text-xs font-medium text-brand-700 underline underline-offset-4"
+                  title="Put the projects you hid back in this list"
                 >
-                  {hiddenCount} dismissed · restore
+                  Show {hiddenCount} hidden
                 </button>
               )}
-              <div className="text-xs text-slate-400">3+ attributed opens or a click in 96h · no recorded reply</div>
             </div>
           </div>
           {hot.length === 0 ? (
             <div className="px-4 py-10 text-center text-sm text-slate-500">
-              No current projects meet the engagement criteria. Check Follow-ups for other work.
+              Nobody to call right now. Check Follow-ups for other work.
             </div>
           ) : (
           <ul className="divide-y divide-slate-100">
@@ -3337,7 +3453,7 @@ function EngagedView({ pushToast }: { pushToast: (kind: "success" | "error", tex
               <li
                 key={l.draft_id}
                 onClick={() => { markPrioritySeen(l.draft_id); setDetailLeadId(l.pipedrive_lead_id); }}
-                className={cn("px-4 py-3 flex items-center gap-3 cursor-pointer hover:bg-brand-50/40", isHot(l) && "bg-amber-50/50")}
+                className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 hover:bg-brand-50/60 sm:flex-nowrap"
               >
                 {isHot(l) ? (
                   <Flame className="h-4 w-4 text-amber-500 flex-shrink-0" />
@@ -3353,26 +3469,23 @@ function EngagedView({ pushToast }: { pushToast: (kind: "success" | "error", tex
                   </span>
                 )}
                 <div className="flex-1 min-w-0">
-                  <div className="text-sm font-medium text-slate-900 truncate">
+                  <button type="button" onClick={(e) => { e.stopPropagation(); markPrioritySeen(l.draft_id); setDetailLeadId(l.pipedrive_lead_id); }} className="sdr-compact block max-w-full truncate text-left text-sm font-medium text-slate-900 underline decoration-transparent underline-offset-4 hover:decoration-slate-400">
                     {l.lead_title || `Lead #${l.pipedrive_lead_id}`}
-                  </div>
+                  </button>
                   <div className="text-xs text-slate-500 truncate">{l.contact_email_snapshot}</div>
                 </div>
                 <div className="flex items-center gap-3 text-xs text-slate-600 flex-shrink-0">
-                  <span className="flex items-center gap-1" title="Opens">
-                    <Eye className="h-3.5 w-3.5 text-slate-400" /> {l.opens}
+                  <span className="flex items-center gap-1">
+                    <Eye className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" /> {l.opens} {l.opens === 1 ? "open" : "opens"}
                   </span>
-                  <span className="flex items-center gap-1" title="Clicks">
-                    <MousePointerClick className="h-3.5 w-3.5 text-slate-400" /> {l.clicks}
+                  <span className="flex items-center gap-1">
+                    <MousePointerClick className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" /> {l.clicks} {l.clicks === 1 ? "click" : "clicks"}
                   </span>
-                  <span className="flex items-center gap-1" title="Replies">
-                    <Reply className="h-3.5 w-3.5 text-slate-400" /> {l.replies}
-                  </span>
-                  <span className="text-slate-400 w-16 text-right" title="Last activity">
+                  <span className="text-slate-500 text-right" title="Last activity">
                     {formatRelative(l.last_event_at)}
                   </span>
-                  <span className="font-mono font-semibold text-slate-900 w-12 text-right" title="Engagement score">
-                    {l.score.toFixed(1)}
+                  <span className="text-right" title="Higher means more opens and clicks, and more recent ones">
+                    Score <strong className="font-semibold text-slate-900">{l.score.toFixed(1)}</strong>
                   </span>
                 </div>
                 <a
@@ -3380,17 +3493,17 @@ function EngagedView({ pushToast }: { pushToast: (kind: "success" | "error", tex
                   target="_blank"
                   rel="noreferrer"
                   onClick={(e) => e.stopPropagation()}
-                  title="Open lead in Pipedrive"
-                  className="text-slate-400 hover:text-brand-600 flex-shrink-0"
+                  title="Open this project in Pipedrive"
+                  className="inline-flex min-h-11 flex-shrink-0 items-center gap-1 text-xs text-slate-600 hover:text-brand-700 hover:underline"
                 >
-                  <ExternalLink className="h-4 w-4" />
+                  <ExternalLink className="h-4 w-4" aria-hidden="true" /> Pipedrive
                 </a>
                 <button
                   onClick={(e) => { e.stopPropagation(); dismiss(l.draft_id); }}
-                  title="Dismiss from priority"
-                  className="text-slate-300 hover:text-rose-500 flex-shrink-0"
+                  title="Hide this project from your list"
+                  className="min-w-11 flex-shrink-0 rounded-lg px-2 text-xs font-medium text-slate-600 hover:bg-slate-100"
                 >
-                  <XCircle className="h-4 w-4" />
+                  Hide
                 </button>
               </li>
             ))}
@@ -3586,16 +3699,21 @@ function InboxView({
   // A failed thread read used to leave "Loading…" up forever behind an error toast.
   const [threadError, setThreadError] = useState<string | null>(null);
   const openRequest = useRef(0);
-  const [reply, setReply] = useState("");
-  const [sending, setSending] = useState(false);
-  // Gmail-style composer: null = collapsed (show Reply/Reply all/Forward buttons).
-  const [composeMode, setComposeMode] = useState<"reply" | "replyAll" | "forward" | null>(null);
-  const [to, setTo] = useState("");
-  const [cc, setCc] = useState("");
-  const [bcc, setBcc] = useState("");
-  const [subject, setSubject] = useState("");
-  const [showCc, setShowCc] = useState(false);
-  const [showBcc, setShowBcc] = useState(false);
+  const [sendingKey, setSendingKey] = useState<string | null>(null);
+  // One composer per conversation. Opening another conversation, leaving the Inbox or pressing
+  // Refresh keeps what was written; only Send and Discard remove it.
+  const [replyDrafts, setReplyDrafts] = useState<ReplyDrafts>(() => loadReplyDrafts(user.id));
+  useEffect(() => { saveReplyDrafts(user.id, replyDrafts); }, [user.id, replyDrafts]);
+  const openKey = openId && openMailbox ? replyDraftKey(openMailbox, openId) : null;
+  const openKeyRef = useRef<string | null>(null);
+  useEffect(() => { openKeyRef.current = openKey; }, [openKey]);
+  const composer = openKey ? replyDrafts[openKey] : undefined;
+  const sending = sendingKey !== null && sendingKey === openKey;
+  const removeDraft = (key: string) => setReplyDrafts((all) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== key)));
+  const editDraft = (patch: Partial<ReplyDraft>) => {
+    if (!openKey) return;
+    setReplyDrafts((all) => all[openKey] ? { ...all, [openKey]: { ...all[openKey], ...patch } } : all);
+  };
 
   useEffect(() => {
     sdrApi
@@ -3626,17 +3744,6 @@ function InboxView({
     if (accounts) loadList();
   }, [accounts, loadList]);
 
-  const resetComposer = () => {
-    setComposeMode(null);
-    setReply("");
-    setTo("");
-    setCc("");
-    setBcc("");
-    setSubject("");
-    setShowCc(false);
-    setShowBcc(false);
-  };
-
   // Switching mailbox or view used to leave the previous conversation open on the right.
   const closeThread = () => {
     openRequest.current++;
@@ -3644,7 +3751,7 @@ function InboxView({
     setOpenMailbox(null);
     setThread(null);
     setThreadError(null);
-    resetComposer();
+    setReplyDrafts(keepWritten);
   };
   const changeView = (next: "outreach" | "mailbox") => {
     if (next !== view) closeThread();
@@ -3661,7 +3768,7 @@ function InboxView({
     setOpenMailbox(mb);
     setThread(null);
     setThreadError(null);
-    resetComposer();
+    setReplyDrafts(keepWritten);
     sdrApi
       .getInboxThread(id, mb)
       .then((d) => {
@@ -3682,7 +3789,10 @@ function InboxView({
     setThreads((prev) => prev?.map((x) => (x.id === t.id ? { ...x, handled } : x)) ?? prev);
     sdrApi
       .setInboxHandled(t.id, handled, t.mailbox)
-      .then(() => window.dispatchEvent(new Event("sdr:inbox-refresh")))
+      .then(() => {
+        window.dispatchEvent(new Event("sdr:inbox-refresh"));
+        pushToast("success", handled ? "Marked as handled. It no longer counts as needing a reply." : "Back in Needs reply.");
+      })
       .catch((e) => {
         pushToast("error", e.message);
         setThreads((prev) => prev?.map((x) => (x.id === t.id ? { ...x, handled: !handled } : x)) ?? prev);
@@ -3725,8 +3835,8 @@ function InboxView({
   };
 
   // Open the composer in a given mode and pre-fill recipients + subject the way Gmail does.
-  const startCompose = (mode: "reply" | "replyAll" | "forward") => {
-    if (!thread || !thread.length) return;
+  const startCompose = (mode: ReplyMode) => {
+    if (!thread || !thread.length || !openKey) return;
     const self = (openMailbox || "").toLowerCase();
     // The reply is sent in the Gmail thread, so its subject comes from the last Gmail message.
     const last = [...thread].reverse().find((m) => m.source !== "pipedrive") || thread[thread.length - 1];
@@ -3736,36 +3846,28 @@ function InboxView({
     const base = (last?.subject || "").replace(/^(re|fwd?):\s*/i, "").trim();
     const notSelf = (list: string[]) => list.filter((e) => e !== self);
 
+    const start: ReplyDraft = { mode, to: "", cc: "", bcc: "", subject: `${mode === "forward" ? "Fwd" : "Re"}: ${base}`, body: "", showCc: false, showBcc: false };
     if (mode === "reply") {
-      setTo(emailFromHeader(counterpart?.from));
-      setCc("");
-      setBcc("");
-      setSubject(`Re: ${base}`);
-      setShowCc(false);
-      setShowBcc(false);
+      start.to = emailFromHeader(counterpart?.from);
     } else if (mode === "replyAll") {
       const toList = uniqueEmails(notSelf([emailFromHeader(counterpart?.from), ...parseEmails(counterpart?.to)]));
       const ccList = uniqueEmails(notSelf(parseEmails(counterpart?.cc))).filter((e) => !toList.includes(e));
-      setTo(toList.join(", "));
-      setCc(ccList.join(", "));
-      setBcc("");
-      setSubject(`Re: ${base}`);
-      setShowCc(ccList.length > 0);
-      setShowBcc(false);
-    } else {
-      setTo("");
-      setCc("");
-      setBcc("");
-      setSubject(`Fwd: ${base}`);
-      setShowCc(false);
-      setShowBcc(false);
+      start.to = toList.join(", ");
+      start.cc = ccList.join(", ");
+      start.showCc = ccList.length > 0;
     }
-    setReply("");
-    setComposeMode(mode);
+    setReplyDrafts((all) => ({ ...all, [openKey]: start }));
+  };
+
+  const discardDraft = () => {
+    if (!openKey || !composer) return;
+    if (hasReplyText(composer) && !window.confirm("Delete this draft? What you wrote will be lost.")) return;
+    removeDraft(openKey);
   };
 
   const doSend = () => {
-    if (!openId || !openMailbox || !composeMode) return;
+    if (!openId || !openMailbox || !openKey || !composer || sendingKey) return;
+    const { mode, to, cc, bcc, subject, body } = composer;
     const recipients = parseEmails(to);
     if (!recipients.length) {
       pushToast("error", "Add at least one recipient");
@@ -3776,27 +3878,30 @@ function InboxView({
       pushToast("error", `Invalid email address: ${bad}`);
       return;
     }
-    if (composeMode !== "forward" && !reply.trim()) {
+    if (mode !== "forward" && !body.trim()) {
       pushToast("error", "Write a message before sending");
       return;
     }
-    setSending(true);
+    const sentKey = openKey;
+    setSendingKey(sentKey);
     sdrApi
-      .composeInboxThread(openId, { mailbox: openMailbox, mode: composeMode, to, cc, bcc, subject, body: reply })
+      .composeInboxThread(openId, { mailbox: openMailbox, mode, to, cc, bcc, subject, body })
       .then(() => {
-        pushToast("success", composeMode === "forward" ? "Forwarded" : "Sent");
-        resetComposer();
-        openThread(openId, openMailbox);
+        pushToast("success", mode === "forward" ? "Forwarded" : "Sent");
+        removeDraft(sentKey);
+        // Still reading this conversation: show the sent message. Otherwise leave the open one alone.
+        if (openKeyRef.current === sentKey) openThread(openId, openMailbox);
         loadList();
         window.dispatchEvent(new Event("sdr:inbox-refresh")); // drop the Inbox tab badge live
       })
       .catch((e) => pushToast("error", e.message))
-      .finally(() => setSending(false));
+      .finally(() => setSendingKey(null));
   };
 
-  if (!accounts) return <div className="p-8 text-sm text-slate-400">Loading inbox…</div>;
+  if (!accounts) return <div role="status" className="p-8 text-sm text-slate-500">Loading inbox…</div>;
   const coverageSummary = inboxCoverageSummary(coverage);
-  const openInList = !!openId && (threads || []).some((t) => t.id === openId && t.mailbox === openMailbox);
+  const openRow = openId ? (threads || []).find((t) => t.id === openId && t.mailbox === openMailbox) : undefined;
+  const openInList = !!openRow;
   const connected = accounts.filter((a) => a.connected);
   const unconnected = accounts.filter((a) => !a.connected);
   const needCount = (threads || []).filter(needsReply).length;
@@ -3814,15 +3919,17 @@ function InboxView({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-sm">
+        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-sm" role="group" aria-label="Which conversations to show">
           <button
             onClick={() => changeView("outreach")}
+            aria-pressed={view === "outreach"}
             className={cn("rounded-md px-3 py-1 font-medium", view === "outreach" ? "bg-white text-brand-700 shadow-sm" : "text-slate-500 hover:text-slate-700")}
           >
             Outreach
           </button>
           <button
             onClick={() => changeView("mailbox")}
+            aria-pressed={view === "mailbox"}
             className={cn("rounded-md px-3 py-1 font-medium", view === "mailbox" ? "bg-white text-brand-700 shadow-sm" : "text-slate-500 hover:text-slate-700")}
           >
             By mailbox
@@ -3831,6 +3938,7 @@ function InboxView({
         {view === "mailbox" && connected.length > 1 && (
           <select
             value={mailbox ?? ""}
+            aria-label="Mailbox"
             onChange={(e) => changeMailbox(e.target.value)}
             className="rounded-lg border border-slate-300 px-2 py-1 text-sm"
           >
@@ -3851,7 +3959,8 @@ function InboxView({
         </button>
         <button
           onClick={() => setNeedsOnly((v) => !v)}
-          title="Threads where a lead replied and you haven't answered yet"
+          aria-pressed={needsOnly}
+          title="Show only conversations where the customer wrote last and nobody has answered"
           className={cn(
             "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-sm font-medium",
             needsOnly
@@ -3861,7 +3970,7 @@ function InboxView({
         >
           <Reply className="h-4 w-4" /> Needs reply
           {needCount > 0 && (
-            <span className="rounded-full bg-cta-500 px-1.5 text-[11px] font-semibold text-white">{needCount}</span>
+            <span className="rounded-full bg-cta-700 px-1.5 text-[11px] font-semibold text-white">{needCount}</span>
           )}
         </button>
         <div className="relative">
@@ -3900,25 +4009,33 @@ function InboxView({
       </div>
       <p className="text-xs text-slate-500">
         {view === "outreach"
-          ? "Outreach across every connected mailbox — sends and replies, SDR leads and TX05 permit operators. Open one to see the full thread and reply."
+          ? "Outreach emails and replies from every connected mailbox. Open one to read it and reply."
           : "Everything in this mailbox's inbox."}
       </p>
 
-      {coverageSummary && (
-        <div role="status" className={cn("rounded-lg border px-3 py-2 text-sm", coverageSummary.tone === "warning" ? "border-amber-200 bg-amber-50 text-amber-900" : "border-slate-200 bg-slate-50 text-slate-600")}>
-          <p>{coverageSummary.headline}</p>
+      {coverageSummary && (() => {
+        const notes = (
           <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs">
             {coverageSummary.notes.map((note) => <li key={note} className="break-words">{note}</li>)}
           </ul>
-        </div>
-      )}
+        );
+        // A problem stays in view. The normal limits are one line until someone asks.
+        return coverageSummary.tone === "warning" ? (
+          <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"><p>{coverageSummary.headline}</p>{notes}</div>
+        ) : (
+          <details className="text-sm text-slate-600">
+            <summary className="w-fit cursor-pointer py-1 underline underline-offset-4">Which emails are shown here?</summary>
+            <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2"><p>{coverageSummary.headline}</p>{notes}</div>
+          </details>
+        );
+      })()}
       {connected.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">
           No mailbox connected yet. Connect {user.role === "admin" ? "a mailbox" : "your mailbox"} above to read and reply here.
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
-          <div className="max-h-[420px] min-w-0 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 lg:max-h-[calc(100vh-260px)]">
+          <div className="max-h-[420px] min-w-0 divide-y divide-slate-200 overflow-y-auto rounded-xl border border-slate-200 bg-white lg:max-h-[calc(100vh-260px)]">
             {loading ? (
               <div className="p-6 text-sm text-slate-400">Loading…</div>
             ) : !displayThreads.length ? (
@@ -3926,99 +4043,104 @@ function InboxView({
                 {searchNeedle ? `No conversations match “${searchQ.trim()}”.` : needsOnly ? "No loaded threads waiting on a reply." : view === "outreach" ? "No outreach sends or replies in loaded threads." : "No loaded messages."}
               </div>
             ) : (
-              displayThreads.map((t) => (
-                <button
-                  key={`${t.mailbox}:${t.id}`}
-                  // Ledger-sourced sends have no Gmail thread to open (openable === false).
-                  onClick={() => { if (t.openable !== false && t.id) openThread(t.id, t.mailbox); }}
-                  className={cn(
-                    "block w-full px-3 py-2.5 text-left",
-                    t.openable === false ? "cursor-default" : "hover:bg-slate-50",
-                    openId === t.id && openMailbox === t.mailbox && "bg-brand-50",
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className={cn("truncate text-sm text-slate-800", t.unread && "font-semibold")}>
-                      {/* Show the counterparty: their From on a reply, the To on a send. */}
-                      {(t.direction === "out" ? nameFromHeader(t.to) : nameFromHeader(t.from)) || "(unknown)"}
-                    </span>
-                    <span className="shrink-0 text-xs text-slate-400">
-                      {t.date ? formatRelative(new Date(t.date).toISOString()) : ""}
-                    </span>
-                  </div>
-                  <div className={cn("truncate text-sm text-slate-600", t.unread && "font-medium text-slate-800")}>
-                    {t.subject || "(no subject)"}
-                  </div>
-                  <div className="truncate text-xs text-slate-400">{displayTitle(t.snippet || "")}</div>
-                  <div className="mt-1 flex flex-wrap items-center gap-1">
-                    {needsReply(t) && (
-                      <span className="inline-block rounded bg-cta-100 px-1.5 py-0.5 text-[11px] font-semibold text-cta-700">
-                        Needs reply
+              displayThreads.map((t) => {
+                const draft = hasReplyText(replyDrafts[replyDraftKey(t.mailbox, t.id)]);
+                const waiting = needsReply(t);
+                const summary = (
+                  <>
+                    <span className="flex items-center justify-between gap-2">
+                      <span className={cn("truncate text-sm text-slate-800", t.unread && "font-semibold")}>
+                        {/* Show the counterparty: their From on a reply, the To on a send. */}
+                        {(t.direction === "out" ? nameFromHeader(t.to) : nameFromHeader(t.from)) || "(unknown)"}
                       </span>
-                    )}
-                    {/* Handled toggle — only on inbound reply threads (the ones that flag as
-                        needs-reply). Marking handled drops it off the badge/count; undo restores. */}
-                    {t.direction === "in" && t.openable === true && t.lastOutbound !== true && (
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        onClick={(e) => { e.stopPropagation(); markHandled(t, !t.handled); }}
-                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); markHandled(t, !t.handled); } }}
-                        title={t.handled ? "Mark as needing reply again" : "Mark handled — drops it off the needs-reply list"}
-                        className={cn(
-                          "inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium",
-                          t.handled
-                            ? "bg-slate-100 text-slate-500 hover:bg-slate-200"
-                            : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100",
-                        )}
+                      <span className="shrink-0 text-xs text-slate-500">
+                        {t.date ? formatRelative(new Date(t.date).toISOString()) : ""}
+                      </span>
+                    </span>
+                    <span className={cn("block truncate text-sm text-slate-600", t.unread && "font-medium text-slate-800")}>
+                      {t.subject || "(no subject)"}
+                    </span>
+                    <span className="block truncate text-xs text-slate-500">{displayTitle(t.snippet || "")}</span>
+                    <span className="mt-1 flex flex-wrap items-center gap-1">
+                      {draft && (
+                        <span className="inline-block rounded bg-brand-700 px-1.5 py-0.5 text-[11px] font-semibold text-white">Draft not sent</span>
+                      )}
+                      {waiting ? (
+                        <span className="inline-block rounded bg-cta-100 px-1.5 py-0.5 text-[11px] font-semibold text-cta-700">Needs reply</span>
+                      ) : t.direction && (
+                        <span className={cn(
+                          "inline-block rounded px-1.5 py-0.5 text-[11px] font-medium",
+                          t.direction === "in" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600",
+                        )}>
+                          {t.direction === "in" ? "↩ Reply" : "→ Sent"}
+                        </span>
+                      )}
+                      {t.kind === "permit" && (
+                        <span className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-800">
+                          Permit{t.permit?.contact_name ? ` · ${t.permit.contact_name}` : ""}
+                        </span>
+                      )}
+                      {t.attribution === "unresolved" && <span className="text-xs text-amber-700" title="This email could belong to more than one project">Project not confirmed</span>}
+                      {view === "outreach" && (
+                        <span className="inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600" title={t.mailbox}>
+                          {t.mailbox.split("@")[0]}
+                        </span>
+                      )}
+                    </span>
+                  </>
+                );
+                return (
+                  <div
+                    key={`${t.mailbox}:${t.id}`}
+                    className={cn(openId === t.id && openMailbox === t.mailbox && "bg-brand-50 shadow-[inset_3px_0_0_var(--color-brand-600)]")}
+                  >
+                    {/* Ledger-sourced sends have no Gmail thread to open (openable === false). */}
+                    {t.openable !== false && t.id ? (
+                      <button
+                        type="button"
+                        aria-current={openId === t.id && openMailbox === t.mailbox ? "true" : undefined}
+                        onClick={() => openThread(t.id, t.mailbox)}
+                        className="block w-full px-3 py-2.5 text-left hover:bg-slate-50 focus-visible:-outline-offset-2"
                       >
-                        {t.handled ? "✓ Handled · undo" : "Mark handled"}
-                      </span>
+                        {summary}
+                      </button>
+                    ) : (
+                      <div className="px-3 py-2.5">{summary}</div>
                     )}
-                    {view === "outreach" && t.direction && (
-                      <span className={cn(
-                        "inline-block rounded px-1.5 py-0.5 text-[11px] font-medium",
-                        t.direction === "in" ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500",
-                      )}>
-                        {t.direction === "in" ? "↩ Reply" : "→ Sent"}
-                      </span>
-                    )}
-                    {t.kind === "permit" && (
-                      <span className="inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-700">
-                        Permit{t.permit?.contact_name ? ` · ${t.permit.contact_name}` : ""}
-                      </span>
-                    )}
-                    {t.attribution === "unresolved" && <span className="text-xs text-amber-700">Project attribution needs review</span>}
-                    {t.lead && (
-                      onOpenLead && t.lead.lead_id ? (
-                        <span
-                          role="button"
-                          tabIndex={0}
-                          onClick={(e) => { e.stopPropagation(); onOpenLead(t.lead!.lead_id); }}
-                          onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); onOpenLead(t.lead!.lead_id); } }}
-                          title="Open lead details"
-                          className="inline-block cursor-pointer rounded bg-brand-100 px-1.5 py-0.5 text-[11px] text-brand-700 hover:bg-brand-200 hover:underline"
-                        >
-                          {t.lead.lead_title || "Linked lead"}
-                        </span>
-                      ) : (
-                        <span className="inline-block rounded bg-brand-100 px-1.5 py-0.5 text-[11px] text-brand-700">
-                          {t.lead.lead_title || "Linked lead"}
-                        </span>
-                      )
-                    )}
-                    {view === "outreach" && (
-                      <span className="inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">
-                        {t.mailbox.split("@")[0]}
-                      </span>
+                    {(t.lead || waiting || t.handled) && (
+                      <div className="-mt-1.5 flex items-center justify-between gap-2 px-3 pb-2">
+                        {t.lead && onOpenLead && t.lead.lead_id ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenLead(t.lead!.lead_id)}
+                            title={`Open project: ${t.lead.lead_title || "Linked lead"}`}
+                            className="sdr-compact min-h-8 min-w-0 truncate rounded text-left text-xs font-medium text-brand-700 underline decoration-brand-200 underline-offset-4 hover:decoration-brand-700 max-lg:min-h-11"
+                          >
+                            {t.lead.lead_title || "Linked lead"}
+                          </button>
+                        ) : (
+                          <span className="min-w-0 truncate text-xs text-slate-600">{t.lead ? t.lead.lead_title || "Linked lead" : ""}</span>
+                        )}
+                        {/* Only where it changes something: a conversation that is waiting, or one already marked. */}
+                        {(waiting || t.handled) && (
+                          <button
+                            type="button"
+                            onClick={() => markHandled(t, !t.handled)}
+                            title={t.handled ? "Put it back in Needs reply" : "No reply needed. Takes it out of Needs reply."}
+                            className="sdr-compact min-h-8 shrink-0 rounded border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-100 max-lg:min-h-11"
+                          >
+                            {t.handled ? "Handled · Undo" : "Mark handled"}
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
-                </button>
-              ))
+                );
+              })
             )}
           </div>
 
-          <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 p-4">
+          <div className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white p-4">
             {!openId ? (
               <div className="text-sm text-slate-400">Select a conversation to read and reply.</div>
             ) : threadError ? (
@@ -4078,94 +4200,99 @@ function InboxView({
                     </div>
                   );
                 })}
-                {composeMode ? (
+                {composer ? (
                   <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
-                        {composeMode === "forward" ? (
-                          <Forward className="h-4 w-4" />
-                        ) : composeMode === "replyAll" ? (
-                          <ReplyAll className="h-4 w-4" />
-                        ) : (
-                          <Reply className="h-4 w-4" />
-                        )}
-                        {composeMode === "forward" ? "Forward" : composeMode === "replyAll" ? "Reply all" : "Reply"}
-                      </div>
-                      <button onClick={resetComposer} title="Discard" className="text-slate-400 hover:text-slate-700">
-                        <X className="h-4 w-4" />
-                      </button>
+                    <div className="flex items-center gap-1.5 text-sm font-semibold text-slate-700">
+                      {composer.mode === "forward" ? (
+                        <Forward className="h-4 w-4" aria-hidden="true" />
+                      ) : composer.mode === "replyAll" ? (
+                        <ReplyAll className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Reply className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      {composer.mode === "forward" ? "Forward" : composer.mode === "replyAll" ? "Reply all" : "Reply"}
                     </div>
-                    <div className="flex items-center gap-2">
-                      <label className="w-14 shrink-0 text-xs font-medium text-slate-500">To</label>
-                      <input
-                        value={to}
-                        onChange={(e) => setTo(e.target.value)}
-                        placeholder="name@company.com, …"
-                        className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:border-brand-400 focus:outline-none"
-                      />
-                      <div className="flex shrink-0 gap-2 text-xs font-medium text-brand-700">
-                        {!showCc && <button onClick={() => setShowCc(true)} className="hover:underline">Cc</button>}
-                        {!showBcc && <button onClick={() => setShowBcc(true)} className="hover:underline">Bcc</button>}
-                      </div>
-                    </div>
-                    {showCc && (
+                    <fieldset disabled={sending} className="space-y-2">
                       <div className="flex items-center gap-2">
-                        <label className="w-14 shrink-0 text-xs font-medium text-slate-500">Cc</label>
+                        <label htmlFor="inbox-reply-to" className="w-14 shrink-0 text-xs font-medium text-slate-600">To</label>
                         <input
-                          value={cc}
-                          onChange={(e) => setCc(e.target.value)}
-                          placeholder="cc@company.com"
+                          id="inbox-reply-to"
+                          value={composer.to}
+                          onChange={(e) => editDraft({ to: e.target.value })}
+                          placeholder="name@company.com, …"
+                          className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:border-brand-400 focus:outline-none"
+                        />
+                        <div className="flex shrink-0 gap-1 text-xs font-medium text-brand-700">
+                          {!composer.showCc && <button type="button" onClick={() => editDraft({ showCc: true })} className="min-w-11 hover:underline">Cc</button>}
+                          {!composer.showBcc && <button type="button" onClick={() => editDraft({ showBcc: true })} className="min-w-11 hover:underline">Bcc</button>}
+                        </div>
+                      </div>
+                      {composer.showCc && (
+                        <div className="flex items-center gap-2">
+                          <label htmlFor="inbox-reply-cc" className="w-14 shrink-0 text-xs font-medium text-slate-600">Cc</label>
+                          <input
+                            id="inbox-reply-cc"
+                            value={composer.cc}
+                            onChange={(e) => editDraft({ cc: e.target.value })}
+                            placeholder="cc@company.com"
+                            className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:border-brand-400 focus:outline-none"
+                          />
+                        </div>
+                      )}
+                      {composer.showBcc && (
+                        <div className="flex items-center gap-2">
+                          <label htmlFor="inbox-reply-bcc" className="w-14 shrink-0 text-xs font-medium text-slate-600">Bcc</label>
+                          <input
+                            id="inbox-reply-bcc"
+                            value={composer.bcc}
+                            onChange={(e) => editDraft({ bcc: e.target.value })}
+                            placeholder="bcc@company.com"
+                            className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:border-brand-400 focus:outline-none"
+                          />
+                        </div>
+                      )}
+                      <div className="flex items-center gap-2">
+                        <label htmlFor="inbox-reply-subject" className="w-14 shrink-0 text-xs font-medium text-slate-600">Subject</label>
+                        <input
+                          id="inbox-reply-subject"
+                          value={composer.subject}
+                          onChange={(e) => editDraft({ subject: e.target.value })}
                           className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:border-brand-400 focus:outline-none"
                         />
                       </div>
-                    )}
-                    {showBcc && (
-                      <div className="flex items-center gap-2">
-                        <label className="w-14 shrink-0 text-xs font-medium text-slate-500">Bcc</label>
-                        <input
-                          value={bcc}
-                          onChange={(e) => setBcc(e.target.value)}
-                          placeholder="bcc@company.com"
-                          className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:border-brand-400 focus:outline-none"
-                        />
-                      </div>
-                    )}
-                    <div className="flex items-center gap-2">
-                      <label className="w-14 shrink-0 text-xs font-medium text-slate-500">Subject</label>
-                      <input
-                        value={subject}
-                        onChange={(e) => setSubject(e.target.value)}
-                        className="min-w-0 flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm focus:border-brand-400 focus:outline-none"
+                      <textarea
+                        aria-label={composer.mode === "forward" ? "Note to add" : "Your reply"}
+                        value={composer.body}
+                        onChange={(e) => editDraft({ body: e.target.value })}
+                        rows={composer.mode === "forward" ? 5 : 8}
+                        placeholder={composer.mode === "forward" ? "Add a note (optional)…" : "Write your reply…"}
+                        className="w-full rounded-lg border border-slate-300 p-2.5 text-sm focus:border-brand-400 focus:outline-none"
                       />
-                    </div>
-                    <textarea
-                      value={reply}
-                      onChange={(e) => setReply(e.target.value)}
-                      rows={composeMode === "forward" ? 5 : 6}
-                      placeholder={composeMode === "forward" ? "Add a note (optional)…" : "Write your reply…"}
-                      className="w-full rounded-lg border border-slate-300 p-2.5 text-sm focus:border-brand-400 focus:outline-none"
-                    />
-                    {composeMode === "forward" && (
-                      <p className="text-xs text-slate-400">The original message is included below your note.</p>
+                    </fieldset>
+                    {composer.mode === "forward" && (
+                      <p className="text-xs text-slate-500">The original message is included below your note.</p>
                     )}
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-md bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-700 ring-1 ring-brand-200">
-                        <Mail className="h-3.5 w-3.5 shrink-0" />
-                        Sending from {openMailbox}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs text-slate-600">
+                        Sending from <strong className="font-semibold text-slate-800">{openMailbox}</strong>
+                        {hasReplyText(composer) && !sending && <span className="block">Not sent yet. Your draft is kept if you open something else.</span>}
                       </span>
                       <div className="flex items-center gap-2">
                         <button
-                          onClick={resetComposer}
-                          className="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-500 hover:bg-slate-100"
+                          type="button"
+                          onClick={discardDraft}
+                          disabled={sending}
+                          className="rounded-lg px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100 disabled:opacity-50"
                         >
-                          Cancel
+                          {hasReplyText(composer) ? "Discard draft" : "Cancel"}
                         </button>
                         <button
+                          type="button"
                           onClick={doSend}
-                          disabled={sending}
+                          disabled={sendingKey !== null}
                           className="inline-flex items-center gap-1.5 rounded-lg bg-brand-700 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-brand-800 disabled:opacity-50"
                         >
-                          <Send className="h-4 w-4" /> {sending ? "Sending…" : composeMode === "forward" ? "Forward" : "Send"}
+                          <Send className="h-4 w-4" /> {sending ? "Sending…" : composer.mode === "forward" ? "Forward" : "Send"}
                         </button>
                       </div>
                     </div>
@@ -4190,6 +4317,16 @@ function InboxView({
                     >
                       <Forward className="h-4 w-4" /> Forward
                     </button>
+                    {openRow && needsReply(openRow) && (
+                      <button
+                        type="button"
+                        onClick={() => markHandled(openRow, true)}
+                        title="No reply needed. Takes it out of Needs reply."
+                        className="ml-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium text-slate-700 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-700"
+                      >
+                        <CheckCircle2 className="h-4 w-4" /> Mark handled
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -4363,13 +4500,18 @@ function MailboxesView({ user }: { user: SdrUser }) {
               </p>
             </div>
             <button
-              onClick={() => saveSettings({ auto_outreach_enabled: !settings.auto_outreach_enabled })}
+              onClick={() => {
+                // Turning this on in Auto-send mode starts real emails, so one stray click must not do it.
+                if (!settings.auto_outreach_enabled && settings.auto_outreach_mode === "send" && !window.confirm("Turn on auto-outreach? The system will start sending first emails to leads by itself.")) return;
+                saveSettings({ auto_outreach_enabled: !settings.auto_outreach_enabled });
+              }}
               disabled={savingSettings}
               role="switch"
+              aria-label="Auto-outreach"
               aria-checked={settings.auto_outreach_enabled}
               className={cn(
                 "relative h-6 w-11 flex-shrink-0 rounded-full transition-colors disabled:opacity-50",
-                settings.auto_outreach_enabled ? "bg-cta-500" : "bg-slate-300",
+                settings.auto_outreach_enabled ? "bg-cta-700" : "bg-slate-400",
               )}
               title={settings.auto_outreach_enabled ? "Turn auto-outreach off" : "Turn auto-outreach on"}
             >
@@ -4386,7 +4528,12 @@ function MailboxesView({ user }: { user: SdrUser }) {
             {(["queue", "send"] as const).map((mode) => (
               <button
                 key={mode}
-                onClick={() => saveSettings({ auto_outreach_mode: mode })}
+                onClick={() => {
+                  if (settings.auto_outreach_mode === mode) return;
+                  if (mode === "send" && settings.auto_outreach_enabled && !window.confirm("Switch to Auto-send? New first emails will go out without anyone approving them.")) return;
+                  saveSettings({ auto_outreach_mode: mode });
+                }}
+                aria-pressed={settings.auto_outreach_mode === mode}
                 disabled={savingSettings}
                 title={mode === "send" ? "Enrolls automatically (no human step), still capped by the warmup ramp + dedup" : "Drafts land in the Queue for approval before sending"}
                 className={cn(
@@ -4425,8 +4572,9 @@ function MailboxesView({ user }: { user: SdrUser }) {
               <button
                 onClick={() => saveSettings({ contact_cooldown_days: Math.max(0, (settings.contact_cooldown_days ?? 14) - 1) })}
                 disabled={savingSettings}
-                className="h-7 w-7 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                className="min-w-11 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                 title="Fewer days"
+                aria-label="Fewer days"
               >
                 −
               </button>
@@ -4434,6 +4582,7 @@ function MailboxesView({ user }: { user: SdrUser }) {
                 type="number"
                 min={0}
                 max={365}
+                aria-label="Days to wait before emailing the same contact again"
                 value={settings.contact_cooldown_days ?? 14}
                 onChange={(e) => setSettings((s) => (s ? { ...s, contact_cooldown_days: Number(e.target.value) } : s))}
                 onBlur={(e) => saveSettings({ contact_cooldown_days: Math.min(365, Math.max(0, Math.round(Number(e.target.value) || 0))) })}
@@ -4442,8 +4591,9 @@ function MailboxesView({ user }: { user: SdrUser }) {
               <button
                 onClick={() => saveSettings({ contact_cooldown_days: Math.min(365, (settings.contact_cooldown_days ?? 14) + 1) })}
                 disabled={savingSettings}
-                className="h-7 w-7 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                className="min-w-11 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
                 title="More days"
+                aria-label="More days"
               >
                 +
               </button>
@@ -4560,11 +4710,6 @@ function MailboxesView({ user }: { user: SdrUser }) {
               <dl className="text-xs text-slate-500 space-y-0.5">
                 <div className="flex justify-between"><dt>Today's cap (ramp)</dt><dd className="font-mono text-slate-700">{m.daily_cap ?? "—"}/day</dd></div>
                 <div className="flex justify-between"><dt>Warmup target</dt><dd className="font-mono text-slate-700">{m.daily_send_limit}/day</dd></div>
-                {m.apollo_daily_limit != null && m.apollo_daily_limit !== m.daily_send_limit && (
-                  <div className="text-[11px] font-medium text-amber-600">
-                    Apollo's limit for this mailbox is {m.apollo_daily_limit}/day, the app's is {m.daily_send_limit}/day. Apollo sends at most its own limit.
-                  </div>
-                )}
                 <div className="flex justify-between">
                   <dt>Bounce rate (14d)</dt>
                   <dd className={cn("font-mono", m.bounce_rate != null && m.bounce_rate >= BOUNCE_WARN_RATE ? "text-rose-600" : "text-slate-700")}>
@@ -4576,6 +4721,11 @@ function MailboxesView({ user }: { user: SdrUser }) {
                 )}
                 <div className="flex justify-between"><dt>Apollo ID</dt><dd className="font-mono text-slate-700 truncate ml-2">{m.apollo_mailbox_id?.slice(0, 12) || "(unlinked)"}</dd></div>
               </dl>
+              {m.apollo_daily_limit != null && m.apollo_daily_limit !== m.daily_send_limit && (
+                <p className="mt-2 text-xs font-medium text-amber-700">
+                  Apollo's limit for this mailbox is {m.apollo_daily_limit}/day, the app's is {m.daily_send_limit}/day. Apollo sends at most its own limit.
+                </p>
+              )}
               {m.deliverability_score != null && (
                 <p className="mt-2 text-xs text-slate-500">The health score does not measure inbox or spam-folder placement.</p>
               )}
@@ -4710,15 +4860,15 @@ function MessagingView({ user, pushToast }: { user: SdrUser; pushToast: (k: "suc
                 {/* Step 1 — the editable first-touch (day 0) */}
                 <li className="px-4 py-3">
                   <div className="mb-1.5 flex items-center gap-2">
-                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">Step 1</span>
-                    <span className="text-[11px] text-slate-400">Opening email · personalized for each lead</span>
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold text-slate-700">Email 1</span>
+                    <span className="text-xs text-slate-600">Opening email, filled in for each lead</span>
                     {isAdmin && (
                       <button
                         onClick={() => save(t)}
                         disabled={!dirty || saving === t}
                         className={cn(
                           "ml-auto rounded-lg px-3 py-1 text-xs font-semibold transition-colors",
-                          dirty ? "bg-cta-500 text-white hover:bg-cta-600" : "bg-slate-100 text-slate-400",
+                          dirty ? "bg-brand-600 text-white hover:bg-brand-700" : "bg-slate-100 text-slate-500",
                         )}
                       >
                         {saving === t ? "Saving…" : dirty ? "Save" : "Saved"}
@@ -4727,8 +4877,9 @@ function MessagingView({ user, pushToast }: { user: SdrUser; pushToast: (k: "suc
                   </div>
                   <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
                     <div>
-                      <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">Message text · keep the placeholders</div>
+                      <div className="mb-1 text-xs font-medium text-slate-600">Message text (keep the placeholders)</div>
                       <textarea
+                        aria-label={`Opening email text for ${TRIGGER_LABELS[t]}`}
                         value={drafts[t] ?? ""}
                         onChange={(e) => setDrafts((d) => ({ ...d, [t]: e.target.value }))}
                         readOnly={!isAdmin}
@@ -4737,7 +4888,7 @@ function MessagingView({ user, pushToast }: { user: SdrUser; pushToast: (k: "suc
                       />
                     </div>
                     <div>
-                      <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">Email sample · example contact and sender</div>
+                      <div className="mb-1 text-xs font-medium text-slate-600">How it looks, with a made-up contact and sender</div>
                       <div className="min-h-[180px] rounded-lg border border-slate-200 bg-white px-3 py-2">
                         <MessageBody html={firstTouchPreview(drafts[t] ?? "", sampleSig)} title="Template email sample" />
                       </div>
@@ -4874,9 +5025,10 @@ function RichTextEditor({
             <button
               key={c.value}
               type="button"
-              title={`Text color — ${c.label}`}
+              title={`Text color: ${c.label}`}
               onClick={() => exec("foreColor", c.value)}
-              className="h-5 w-5 rounded border border-slate-300"
+              aria-label={`Text color: ${c.label}`}
+              className="h-7 w-7 rounded border border-slate-300"
               style={{ backgroundColor: c.value }}
             />
           ))}
@@ -5035,14 +5187,14 @@ function SequenceStepEditor({
   return (
     <li className="px-4 py-4 space-y-2">
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
-          Step {stepNumber}
+        <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+          Email {stepNumber}
         </span>
         {step.step_type && (
-          <span className="text-[10px] text-slate-400 font-mono">{step.step_type === "auto_email" ? "Automatic email" : step.step_type.replaceAll("_", " ")}</span>
+          <span className="text-xs text-slate-600">{step.step_type === "auto_email" ? "Sent automatically" : step.step_type.replaceAll("_", " ")}</span>
         )}
         {dirty && !readOnly && (
-          <span className="text-[10px] font-semibold text-amber-600">unsaved changes</span>
+          <span className="text-xs font-semibold text-amber-700">Unsaved changes</span>
         )}
       </div>
 

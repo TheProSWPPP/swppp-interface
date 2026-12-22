@@ -9,7 +9,7 @@ export default function SenderTable({senders,names}:{senders:MetricsResponse['se
   const senderName=(sender:MetricsResponse['senders'][number])=><><div className="font-medium text-slate-900">{names[sender.mailbox]||sender.display_name}</div><div className="text-xs text-slate-600">{sender.mailbox}</div></>;
   const visibleColumns=columns.filter(col=>senders.some(sender=>sender.metrics[col.key]?.value!=null&&sender.metrics[col.key]?.state!=='unavailable'));
   const visibleRates=rates.filter(col=>senders.some(sender=>sender.metrics[col.key]?.state==='available'));
-  return <><div className="overflow-x-auto"><table className="w-full min-w-[560px] text-sm">
+  return <><div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Results by sender"><table className="w-full min-w-[560px] text-sm">
     <caption className="p-4 text-left text-sm text-slate-600">Recorded email activity.</caption>
     <thead className="border-y border-slate-100 bg-slate-50"><tr><th className="px-4 py-3 text-left font-medium">Sender</th>{visibleColumns.map(col=><th key={col.key} className="px-3 py-3 text-right font-medium">{col.label}</th>)}</tr></thead>
     <tbody>{senders.map(sender=><tr key={sender.mailbox} className="border-b border-slate-100 align-top"><th scope="row" className="px-4 py-3 text-left font-normal">{senderName(sender)}</th>{visibleColumns.map(col=>{const metric=sender.metrics[col.key]||unavailable;return <td key={col.key} className="px-3 py-3 text-right tabular-nums text-slate-700">{metricText(metric,col.rate?'rate':'count')}{metric.state==='partial'&&<span className="ml-1 text-amber-700">*</span>}</td>;})}</tr>)}</tbody>

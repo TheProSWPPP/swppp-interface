@@ -12,6 +12,7 @@
 // permit_enabled deliberately stays on the Permits tab — one switch, one place.
 
 import { useCallback, useEffect, useState } from "react";
+import { useWindowKeys } from "./useWindowKeys";
 import {
   AlertCircle, Check, Copy, KeyRound, Mail, Plus, RefreshCw, ShieldCheck, Trash2, UserPlus, X,
 } from "lucide-react";
@@ -214,9 +215,10 @@ function SetPasswordModal({
 }) {
   const [pw, setPw] = useState("");
   const tooShort = pw.length > 0 && pw.length < 8;
+  const box = useWindowKeys<HTMLDivElement>(() => { if (!busy) onClose(); });
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl space-y-4">
+      <div ref={box} role="dialog" aria-modal="true" aria-label="Set password" tabIndex={-1} className="outline-none w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xl space-y-4">
         <div className="flex items-start justify-between gap-2">
           <div>
             <h4 className="text-base font-semibold text-slate-900">Set password for {user.display_name || user.username}</h4>
@@ -693,13 +695,14 @@ function NewMailboxModal({
 }
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+  const box = useWindowKeys<HTMLDivElement>(onClose);
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={onClose}>
-      <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+      <div ref={box} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="outline-none w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <h3 className="text-base font-semibold text-slate-900">{title}</h3>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100">
-            <X className="h-4 w-4" />
+          <button onClick={onClose} aria-label="Close" className="flex h-10 w-10 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100">
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
         {children}

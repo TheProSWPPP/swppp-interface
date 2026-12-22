@@ -10,6 +10,8 @@
 .sdr-activity-controls button:hover,.sdr-activity-link:hover { background:#edf5fa; }
 .sdr-activity-controls button[aria-pressed=true] { color: #fff; background: #0b5b82; }
 .sdr-activity-scroll { max-height: 224px; min-height: 108px; overflow-y: auto; scrollbar-color: #a2bfce #edf4f8; scrollbar-width: thin; overscroll-behavior: contain; }
+/* The filled list is this tall. Holding the space keeps the page below from jumping. */
+.sdr-activity-scroll.is-loading { min-height: 224px; }
 .sdr-activity-rows { list-style: none; margin: 0; padding: 0; }
 .sdr-activity-rows li { display: grid; grid-template-columns: 65px minmax(0,1fr) auto 44px; align-items: center; gap: 12px; min-height: 56px; padding: 3px 10px 3px 16px; border-bottom: 1px solid #e3edf2; }
 .sdr-activity-kind { display: flex; align-items: center; gap: 5px; color: #076391; font-size: 12px; font-weight: 650; }

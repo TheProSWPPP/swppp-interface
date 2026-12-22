@@ -43,7 +43,7 @@ export default function ActivityFeed({refreshKey}:{refreshKey:number}) {
     <button onClick={()=>setReload(value=>value+1)} aria-label="Refresh activity"><RefreshCw size={16}/></button>
    </div>
   </header>
-  <div className="sdr-activity-scroll" tabIndex={0} role="region" aria-label="Recent send and reply events">
+  <div className={`sdr-activity-scroll${!data&&!error?' is-loading':''}`} tabIndex={0} role="region" aria-label="Recent send and reply events">
    {error&&<p className="sdr-activity-notice" role="alert">Activity could not refresh. {data?'Showing the previous records. ':''}<button onClick={()=>setReload(value=>value+1)}>Retry</button></p>}
    {!data&&!error&&<p className="sdr-activity-notice" role="status">Loading activity…</p>}
    {data&&(data.items.length?<ActivityRows items={data.items} newIds={newIds}/>:<p className="sdr-activity-notice">No {kind==='sent'?'sends':kind==='reply'?'human replies':'events'} recorded in the last 7 days.</p>)}

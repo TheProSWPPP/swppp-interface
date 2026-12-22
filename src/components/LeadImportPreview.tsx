@@ -164,7 +164,7 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
     return <div className="p-6 text-sm text-slate-500">Loading rows...</div>;
   }
   if (summary.total === 0) {
-    return <div className="p-6 text-sm text-slate-500">No rows yet — wait for cleaning to complete.</div>;
+    return <div className="p-6 text-sm text-slate-500">No rows yet. They appear here once the project names are tidied.</div>;
   }
 
   return (
@@ -173,9 +173,9 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
         <div>
           <h2 className="text-lg font-semibold text-slate-900">{isBid ? "Review lead import" : "Review & approve"}</h2>
           <p className="text-sm text-slate-500 mt-0.5">
-            {approvedCount} ready · {rejectedCount} rejected
+            {approvedCount} ready · {rejectedCount} left out
             {fallbackCount > 0 && (
-              <span className="ml-2 text-amber-700">· {fallbackCount} flagged for review</span>
+              <span className="ml-2 text-amber-700">· {fallbackCount} to double-check</span>
             )}
           </p>
         </div>
@@ -190,13 +190,13 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
           )}
         >
           <Upload className="h-4 w-4" />
-          {approving ? "Pushing..." : `Upload ${approvedCount} to Pipedrive`}
+          {approving ? "Uploading…" : `Upload ${approvedCount} to Pipedrive`}
         </button>
       </div>
 
       {isBid && <section className="mb-4 text-sm">
         {bids ? <BidImportPreview key={token} token={token} jobId={job.id} groups={bids} search={debouncedSearch} /> :
-          <p role="status">{error ? "Import checks unavailable." : "Checking for duplicate leads…"}</p>}
+          <p role="status">{error ? "The duplicate check is not available." : "Checking for duplicate leads…"}</p>}
         <label className="mt-3 flex items-start gap-2"><input type="checkbox" className="mt-1" disabled={!bids?.length} checked={reviewed} onChange={e=>setReviewed(e.target.checked)} />I reviewed this lead list and checked Pipedrive for duplicate email triggers.</label>
       </section>}
       {error && (
@@ -210,6 +210,7 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
           <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             value={search}
+            aria-label="Search these rows"
             onChange={(e) => { setSearch(e.target.value); setPage(0); }}
             placeholder="Search contact, email, company, project or place"
             className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-lg focus:ring-1 focus:ring-brand-500 outline-none bg-white"
@@ -220,12 +221,13 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
             <button
               key={f}
               onClick={() => { setFilter(f); setPage(0); }}
+              aria-pressed={filter === f}
               className={cn(
-                "text-xs font-semibold px-3 py-1.5 rounded transition capitalize",
+                "text-xs font-semibold px-3 py-1.5 rounded transition",
                 filter === f ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
               )}
             >
-              {f === "review" && fallbackCount > 0 ? `Review (${fallbackCount})` : f}
+              {f === "all" ? "All" : f === "rejected" ? "Left out" : fallbackCount > 0 ? `Double-check (${fallbackCount})` : "Double-check"}
             </button>
           ))}
         </div>
@@ -240,7 +242,7 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
             <tr>
               <th className="text-left px-2 py-2 font-semibold text-slate-700 w-8"></th>
               <th className="text-left px-2 py-2 font-semibold text-slate-700 w-10">#</th>
-              <th className="text-left px-2 py-2 font-semibold text-slate-700">Cleaned Title</th>
+              <th className="text-left px-2 py-2 font-semibold text-slate-700">Project name</th>
               <th className="text-left px-2 py-2 font-semibold text-slate-700 w-16">Stage</th>
               <th className="text-left px-2 py-2 font-semibold text-slate-700 w-44">Contact</th>
               <th className="text-left px-2 py-2 font-semibold text-slate-700 w-24">Bid Date</th>
@@ -283,7 +285,8 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
                       <button
                         onClick={() => setExpandedRowId(isExpanded ? null : row.id)}
                         className="text-slate-400 hover:text-slate-700 p-1"
-                        title={isExpanded ? "Collapse" : "Expand details"}
+                        title={isExpanded ? "Hide details" : "Show details"}
+                        aria-expanded={isExpanded}
                       >
                         {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
                       </button>
@@ -294,6 +297,7 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
                         <div className="flex items-center gap-1">
                           <input
                             autoFocus
+                            aria-label="Project name"
                             value={editValue}
                             onChange={(e) => setEditValue(e.target.value)}
                             onKeyDown={(e) => {
@@ -302,10 +306,10 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
                             }}
                             className="w-full px-2 py-1 border border-brand-300 rounded text-sm focus:ring-1 focus:ring-brand-500 outline-none"
                           />
-                          <button onClick={() => saveEdit(row)} className="text-brand-600 hover:text-brand-800 p-1">
+                          <button title="Save the name" onClick={() => saveEdit(row)} className="text-brand-600 hover:text-brand-800 p-1">
                             <Save className="h-4 w-4" />
                           </button>
-                          <button onClick={() => setEditingId(null)} className="text-slate-400 hover:text-slate-600 p-1">
+                          <button title="Cancel" onClick={() => setEditingId(null)} className="text-slate-400 hover:text-slate-600 p-1">
                             <X className="h-4 w-4" />
                           </button>
                         </div>
@@ -314,7 +318,7 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
                           <span className={cn("font-medium truncate", isFallback && "text-amber-700")}>{cleanedTitle}</span>
                           {isFallback && (
                             <span
-                              title={String(row.cleaned_data?.abbreviation_review_reason || "AI flagged for review")}
+                              title={String(row.cleaned_data?.abbreviation_review_reason || "The tidied name may be wrong. Check it.")}
                               className="shrink-0"
                             >
                               <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
@@ -360,7 +364,7 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
                           <button
                             onClick={() => startEdit(row)}
                             className="text-slate-400 hover:text-brand-600 p-1"
-                            title="Edit title"
+                            title="Change the project name"
                           >
                             <Edit3 className="h-4 w-4" />
                           </button>
@@ -368,7 +372,7 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
                             <button
                               onClick={() => restore(row)}
                               className="text-slate-400 hover:text-emerald-600 p-1"
-                              title="Restore"
+                              title="Put this row back"
                             >
                               <CheckCircle2 className="h-4 w-4" />
                             </button>
@@ -376,7 +380,7 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
                             <button
                               onClick={() => reject(row)}
                               className="text-slate-400 hover:text-red-600 p-1"
-                              title="Reject"
+                              title="Leave this row out"
                             >
                               <XCircle className="h-4 w-4" />
                             </button>
@@ -392,11 +396,11 @@ export default function LeadImportPreview({ job, onApproved }: Props) {
                         {row.cleaned_data?.abbreviation_review_reason ? (
                           <div className="mb-3 p-2 bg-amber-50 border border-amber-200 rounded text-xs text-amber-800 flex items-start gap-2">
                             <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                            <div><span className="font-semibold">Flagged for review:</span> {String(row.cleaned_data.abbreviation_review_reason)}</div>
+                            <div><span className="font-semibold">Double-check:</span> {String(row.cleaned_data.abbreviation_review_reason)}</div>
                           </div>
                         ) : null}
                         <div className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-2 text-xs">
-                          <Field label="Original Title" value={pick(row.raw_data, ["Project Title"])} />
+                          <Field label="Name in the file" value={pick(row.raw_data, ["Project Title"])} />
                           <Field label="City + State" value={cityState} />
                           <Field label="Phone" value={contactPhone} />
                           <Field label="Start Date" value={startDate} />
@@ -480,9 +484,9 @@ function StatusPill({ status }: { status: LeadImportRow["status"] }) {
     pending: { label: "Pending", cls: "bg-slate-100 text-slate-600" },
     cleaned: { label: "Ready", cls: "bg-blue-50 text-blue-700" },
     approved: { label: "Approved", cls: "bg-brand-50 text-brand-700" },
-    rejected: { label: "Rejected", cls: "bg-slate-100 text-slate-500" },
+    rejected: { label: "Left out", cls: "bg-slate-100 text-slate-500" },
     uploaded: { label: "Uploaded", cls: "bg-emerald-50 text-emerald-700" },
-    error: { label: "Error", cls: "bg-red-50 text-red-700" },
+    error: { label: "Problem", cls: "bg-red-50 text-red-700" },
   };
   const m = map[status];
   return <span className={cn("text-xs font-medium px-2 py-0.5 rounded", m.cls)}>{m.label}</span>;

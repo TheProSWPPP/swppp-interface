@@ -13,6 +13,7 @@ import './followups.css';
 const when=(value:string|null|undefined)=>value?new Date(value).toLocaleString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' CT':'Unknown';
 const whenWithYear=(value:string|null|undefined)=>value?new Date(value).toLocaleString('en-US',{timeZone:'America/Chicago',year:'numeric',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' CT':'Unknown';
 const views=[['current','Current work'],['later','Later / undated'],['backlog','Older tasks'],['all','All tasks']] as const;
+const PROJECTS_AT_ONCE = 25;
 const LEGACY_AUTOSEND_RE = /sequence email \d+ to be auto-sent/i;
 const stopText=(status:string)=>status==='confirmed'?'Provider stop confirmed':`Provider stop ${['unresolved','unverified','requested'].includes(status)?status:'status unknown'}. Queued mail may still send.`;
 
@@ -52,6 +53,7 @@ export function FollowupProjectCard({leadId,project,tasks,today,ownerName,onOpen
 
 export default function CrmFollowUps({onOpenLead,isAdmin=false,currentUser}:{onOpenLead:(leadId:string)=>void;isAdmin?:boolean;currentUser?:{display_name?:string|null;username?:string|null;email?:string|null}}) {
  const [pane,setPane]=useState<'tasks'|'review'>('tasks');
+ const [shown,setShown]=useState(PROJECTS_AT_ONCE);
  const requestGeneration=useRef(0);
  const ownerDefaulted=useRef(false);
  const authorization=useRef<string|null>(null),loaded=useRef<CrmFollowUp[]>([]);
@@ -74,7 +76,7 @@ export default function CrmFollowUps({onOpenLead,isAdmin=false,currentUser}:{onO
  const load=useCallback(async(cursor:string|null=null,retried=false)=>{
   const generation=++requestGeneration.current;
   setLoading(true);setError(null);setPageError(null);
-  if(!cursor){loaded.current=[];authorization.current=null;setItems(null);setNextCursor(null);setUnavailable(null);setOwnerOptions([]);setHealth(null);setReplyCoverage('unknown');setLastCollectedAt(null);}
+  if(!cursor){setShown(PROJECTS_AT_ONCE);loaded.current=[];authorization.current=null;setItems(null);setNextCursor(null);setUnavailable(null);setOwnerOptions([]);setHealth(null);setReplyCoverage('unknown');setLastCollectedAt(null);}
   try {
    const params=new URLSearchParams({dueView,context:'1'});
    if(lifecycle!=='all')params.set('lifecycle',lifecycle);
@@ -141,9 +143,9 @@ export default function CrmFollowUps({onOpenLead,isAdmin=false,currentUser}:{onO
   {error&&<div role="alert" className="fu-state fu-warning">Could not load follow-ups. {error}<button type="button" onClick={()=>void load()} className="fu-button">Retry</button></div>}
   {!loading&&!error&&unavailable&&<p role="alert" className="fu-state fu-warning">{crmFollowupUnavailableMessage(unavailable)}</p>}
   {!loading&&!error&&!unavailable&&items!==null&&visibleItems.length===0&&<div className="fu-state"><strong>No open tasks in this view.</strong><p>{legacyCount>0&&hideLegacyAutoSend?`${legacyCount} legacy auto-send placeholder${legacyCount===1?' is':'s are'} hidden.`:'Try another period or owner.'}{coverage?.status==='partial'?' Some activities may be missing.':''}</p>{legacyCount>0&&hideLegacyAutoSend?<button type="button" className="fu-button" onClick={()=>setHideLegacyAutoSend(false)}>Show hidden placeholders ({legacyCount})</button>:<button type="button" className="fu-button" onClick={()=>{setDueView('all');setOwner('all');setActivityType('non_linkedin');setLifecycle('active');}}>View all active tasks</button>}</div>}
-  {!error&&!unavailable&&groups.length>0&&<><div className="flex flex-wrap items-center justify-between gap-2"><p className="fu-count">{groups.length} projects · {groups.reduce((total,group)=>total+group.tasks.length,0)} tasks loaded{nextCursor?' · More available':''}</p>{legacyCount>0&&<button type="button" className="text-xs font-medium text-slate-500 hover:text-slate-800 underline" onClick={()=>setHideLegacyAutoSend(v=>!v)}>{hideLegacyAutoSend?`Show ${legacyCount} legacy auto-send placeholder${legacyCount===1?'':'s'}`:`Hide ${legacyCount} legacy auto-send placeholder${legacyCount===1?'':'s'}`}</button>}</div><div className="fu-projects">{groups.map(({leadId,project,tasks})=><FollowupProjectCard key={leadId} leadId={leadId} project={project} tasks={tasks} today={today} ownerName={ownerName} onOpenLead={onOpenLead}/>)}</div></>}
+  {!error&&!unavailable&&groups.length>0&&<><div className="flex flex-wrap items-center justify-between gap-2"><p className="fu-count">{groups.length} projects · {groups.reduce((total,group)=>total+group.tasks.length,0)} tasks loaded{nextCursor?' · More available':''}</p>{legacyCount>0&&<button type="button" className="text-xs font-medium text-slate-500 hover:text-slate-800 underline" onClick={()=>setHideLegacyAutoSend(v=>!v)}>{hideLegacyAutoSend?`Show ${legacyCount} legacy auto-send placeholder${legacyCount===1?'':'s'}`:`Hide ${legacyCount} legacy auto-send placeholder${legacyCount===1?'':'s'}`}</button>}</div><div className="fu-projects">{groups.slice(0,shown).map(({leadId,project,tasks})=><FollowupProjectCard key={leadId} leadId={leadId} project={project} tasks={tasks} today={today} ownerName={ownerName} onOpenLead={onOpenLead}/>)}</div>{groups.length>shown&&<button type="button" className="fu-button mt-4" onClick={()=>setShown(value=>value+PROJECTS_AT_ONCE)}>Show {Math.min(PROJECTS_AT_ONCE,groups.length-shown)} more projects ({groups.length-shown} left)</button>}</>}
   {pageError&&<div role="alert" className="fu-state fu-warning">Could not load more tasks. Already loaded tasks remain visible.<button type="button" disabled={loading} onClick={()=>void load(pageError.cursor)} className="fu-button">Retry more tasks</button></div>}
-  {!error&&!unavailable&&!pageError&&nextCursor&&<button type="button" onClick={()=>void load(nextCursor)} disabled={loading} className="fu-button">{loading?'Loading…':'Load more tasks'}</button>}
+  {!error&&!unavailable&&!pageError&&nextCursor&&groups.length<=shown&&<button type="button" onClick={()=>void load(nextCursor)} disabled={loading} className="fu-button">{loading?'Loading…':'Load more tasks'}</button>}
  </>}
  </section>;
 }

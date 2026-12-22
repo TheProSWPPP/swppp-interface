@@ -171,5 +171,5 @@ export function notUploadedNote(job: Pick<LeadImportJob, "status" | "total_rows"
   if (job.status !== "done" || job.total_rows == null) return null;
   const missing = job.total_rows - job.uploaded_rows;
   if (missing <= 0) return null;
-  return `${missing.toLocaleString("en-US")} ${missing === 1 ? "row was" : "rows were"} left out and not sent to Pipedrive. Open “View recorded rows” and choose Rejected to see which.`;
+  return `${missing.toLocaleString("en-US")} ${missing === 1 ? "row was" : "rows were"} left out and not sent to Pipedrive. Press “See rows” and choose Left out to see which.`;
 }
