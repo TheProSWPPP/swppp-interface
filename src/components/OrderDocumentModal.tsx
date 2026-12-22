@@ -77,7 +77,7 @@ function fieldReviewReason(
   envReasons: Record<string, string>,
 ): string | null {
   const trimmed = currentValue.trim();
-  if (!trimmed) return "Blank field in PDF";
+  if (!trimmed) return "This field is empty in the PDF.";
   if (field.reviewTextRemoved && currentValue === field.value) {
     return field.name === "ms4Operator" ? "Confirm the operator for this site." : "Confirm this value for the site.";
   }
@@ -118,6 +118,9 @@ export default function OrderDocumentModal({
   const [pinnedPendingNames, setPinnedPendingNames] = useState<string[]>([]);
   const [imgError, setImgError] = useState(false);
   const [imgNonce, setImgNonce] = useState(0);
+  const [shownPage, setShownPage] = useState("");
+  const pages = useRef<HTMLDivElement>(null);
+  const nextPage = useRef<HTMLImageElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   const [unsynced, setUnsynced] = useState<Record<string,string> | null>(null);
   const [choices, setChoices] = useState<Record<string, "mine" | "latest">>({});
@@ -228,9 +231,14 @@ export default function OrderDocumentModal({
     navigationGuard.current = canLeave;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") { event.preventDefault(); close(); return; }
+      if ((event.key === "ArrowRight" || event.key === "ArrowLeft") && zoom <= 100 &&
+        !(event.target as HTMLElement).matches?.("input,textarea")) {
+        goToPage(page + (event.key === "ArrowRight" ? 1 : -1));
+        return;
+      }
       if (event.key !== "Tab" || !dialog.current) return;
-      const items = [...dialog.current.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled)")]
-        .filter(el => el.getClientRects().length);
+      const items = [...dialog.current.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), [tabindex='0']")]
+        .filter(el => el.tabIndex >= 0 && el.getClientRects().length);
       const first = items[0], last = items.at(-1);
       if (!items.includes(document.activeElement as HTMLElement) || document.activeElement === (event.shiftKey ? first : last)) {
         event.preventDefault();
@@ -248,6 +256,12 @@ export default function OrderDocumentModal({
       window.removeEventListener("beforeunload", beforeUnload);
     };
   });
+  const goToPage = (next: number) => {
+    if (!doc || !Number.isInteger(next) || next < 1 || next > doc.pageCount || next === page) return;
+    setPage(next);
+    setImgError(false);
+    pages.current?.scrollTo({ top: 0 });
+  };
   const reveal = (name: string) => {
     requestAnimationFrame(() => {
       const field = dialog.current?.querySelector<HTMLElement>('[data-pdf-field="' + CSS.escape(name) + '"]');
@@ -339,7 +353,7 @@ export default function OrderDocumentModal({
         setConflictLatest(res.latest);
         setSaveNotice({
           tone: "warn",
-          text: res.error || "This PDF changed in Dropbox while you were editing. Your local edits are preserved.",
+          text: res.error || "This PDF changed in Dropbox while you were editing. Your edits are kept.",
         });
         return;
       }
@@ -371,7 +385,7 @@ export default function OrderDocumentModal({
         }
         setSaveNotice({tone:"ok",text: updated
           ? "PDF and matching order fields saved." + (res.orderSync?.invalidatedVerification ? " Verify the civil plans again." : "")
-          : "Saved to Dropbox only."});
+          : "Saved to Dropbox. The order was not changed."});
       } else if (res.noChanges) {
         setSaveNotice({ tone: "ok", text: "No changes to save." });
       }
@@ -400,12 +414,12 @@ export default function OrderDocumentModal({
     setPage(1);
     setValues(merged);
     setPinnedPendingNames(
-      conflictLatest.fields.filter((f) => Boolean(fieldReviewReason(f, merged[f.name] ?? "", envReasons))).map((f) => f.name),
+      conflictLatest.fields.filter((f) => Object.hasOwn(oldChanges, f.name) || Boolean(fieldReviewReason(f, merged[f.name] ?? "", envReasons))).map((f) => f.name),
     );
     setConflictLatest(null);
     setSaveNotice({
       tone: "warn",
-      text: "Latest revision loaded. Check the selected values before saving.",
+      text: "Your choices are in. Check them, then save to Dropbox.",
     });
   };
 
@@ -413,6 +427,9 @@ export default function OrderDocumentModal({
     if (!doc) return [] as PdfAcroField[];
     return doc.fields.filter((f) => f.pageIndex === page - 1);
   }, [doc, page]);
+
+  const pageUrl = doc ? `${projectDocumentPageUrl(project.id, doc.file.name, page, doc.file.rev)}${imgNonce ? `&r=${imgNonce}` : ""}` : "";
+  const pageLoading = !imgError && shownPage !== pageUrl;
 
   const sidebarFields = tab === "pending" ? pendingFields : (doc?.fields ?? []);
 
@@ -435,10 +452,10 @@ export default function OrderDocumentModal({
             <div className="min-w-0">
               <h3 className="truncate text-sm font-bold text-slate-900" title={fileName}>{fileName}</h3>
               {doc && <div className="pdf-meta flex flex-wrap items-center gap-x-2 text-xs text-slate-600 mt-0.5" title={`Dropbox revision ${doc.file.rev}`}>
-                <span className="font-semibold text-brand-700">{doc.editable ? "Editable Job Order" : "Read-only preview"}</span>
+                <span className="font-semibold text-brand-700">{doc.editable ? "You can edit this PDF" : "View only"}</span>
                 {formatDropboxModified(doc.file.serverModified) && <span className={changedCount ? "hidden sm:inline" : ""}>Updated {formatDropboxModified(doc.file.serverModified)}</span>}
                 {changedCount > 0 && <span className="text-amber-800">
-                  {draftSavedOk ? `Draft saved locally (${changedCount})` : `Unsaved edits (${changedCount})`}
+                  {changedCount === 1 ? "1 edit" : `${changedCount} edits`} not in Dropbox yet
                 </span>}
               </div>}
             </div>
@@ -449,7 +466,7 @@ export default function OrderDocumentModal({
               onClick={() => loadDocument(true)}
               disabled={loading || locked || changedCount > 0}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-              title="Reload latest bytes from Dropbox"
+              title="Get the latest version from Dropbox"
             >
               <RefreshCw className="h-3.5 w-3.5" /> Reload
             </button>
@@ -477,7 +494,7 @@ export default function OrderDocumentModal({
               onClick={close}
               disabled={saving}
               aria-label="Close document preview"
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-40"
+              className="inline-flex items-center justify-center rounded-lg p-1.5 text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 disabled:opacity-40"
             >
               <X className="h-5 w-5" />
             </button>
@@ -487,8 +504,8 @@ export default function OrderDocumentModal({
         {hasStaffNotes && !loading && !loadError && (
           <p role="status" className="pdf-clean-note">
             {doc?.editable
-              ? "Clean PDF leaves out staff notes. Saving edits removes them from the Dropbox file."
-              : "The Dropbox file contains staff notes. Use Clean PDF for a copy without them."}
+              ? "This PDF has staff notes in it. “Clean PDF” opens a copy without them. Saving here removes them from the Dropbox file."
+              : "This PDF has staff notes in it. “Clean PDF” opens a copy without them."}
           </p>
         )}
         {doc?.editable && !loading && !loadError && (
@@ -504,13 +521,13 @@ export default function OrderDocumentModal({
         {loading ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 text-slate-500">
             <Loader2 className="h-7 w-7 animate-spin text-brand-600" />
-            <p className="text-sm font-medium">Loading live PDF from Dropbox...</p>
+            <p className="text-sm font-medium">Opening the PDF from Dropbox…</p>
           </div>
         ) : loadError || !doc ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
             <AlertTriangle className="h-8 w-8 text-amber-500" />
-            <p className="text-sm font-semibold text-slate-900">Couldn't load document preview</p>
-            <p className="max-w-md text-xs text-slate-600">{loadError || "Unknown error"}</p>
+            <p className="text-sm font-semibold text-slate-900">This PDF could not be opened</p>
+            <p className="max-w-md text-xs text-slate-600">{!loadError || /^HTTP \d+$|fetch/i.test(loadError) ? "Dropbox did not answer. Try again, or open the file in Dropbox." : loadError}</p>
             <div className="flex gap-2">
               <button
                 type="button"
@@ -549,19 +566,24 @@ export default function OrderDocumentModal({
                   <button
                     type="button"
                     disabled={page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    onClick={() => goToPage(page - 1)}
                     className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40"
                     aria-label="Previous page" hidden={doc.pageCount === 1}
                   >
                     <ChevronLeft className="h-3.5 w-3.5" />
                   </button>
                   <span className="px-1 font-medium">
-                    Page {page} of {doc.pageCount}
+                    {doc.pageCount === 1 ? "1 page" : <>Page <input
+                      key={page} type="text" inputMode="numeric" aria-label="Go to page" defaultValue={page}
+                      onFocus={(e) => e.target.select()}
+                      onKeyDown={(e) => { if (e.key === "Enter") goToPage(Number(e.currentTarget.value)); }}
+                      onBlur={(e) => { goToPage(Number(e.target.value)); e.target.value = String(page); }}
+                    /> of {doc.pageCount}</>}
                   </span>
                   <button
                     type="button"
                     disabled={page >= doc.pageCount}
-                    onClick={() => setPage((p) => Math.min(doc.pageCount, p + 1))}
+                    onClick={() => goToPage(page + 1)}
                     className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 disabled:opacity-40"
                     aria-label="Next page" hidden={doc.pageCount === 1}
                   >
@@ -592,7 +614,7 @@ export default function OrderDocumentModal({
                 </div>
               </div>
 
-              <div className="pdf-scroll min-h-0 flex-1 overflow-auto p-4">
+              <div ref={pages} tabIndex={0} role="region" aria-label="PDF page" className="pdf-scroll min-h-0 flex-1 overflow-auto p-4">
                 <div
                   className="relative mx-auto bg-white shadow-lg ring-1 ring-slate-300/70"
                   style={{
@@ -603,7 +625,7 @@ export default function OrderDocumentModal({
                   {imgError ? (
                     <div className="flex flex-col items-center justify-center gap-2 py-24 text-center text-xs text-slate-600">
                       <AlertTriangle className="h-6 w-6 text-amber-500" />
-                      <p className="font-medium text-slate-800">Could not render page {page}. If the file changed, reopen it to check the latest revision.</p>
+                      <p className="font-medium text-slate-800">Page {page} could not be shown. Try again. If the file changed in Dropbox, close this window and open the PDF again.</p>
                       <button
                         type="button"
                         onClick={() => {
@@ -612,19 +634,30 @@ export default function OrderDocumentModal({
                         }}
                         className="rounded-md border border-slate-200 bg-white px-2.5 py-1 font-semibold text-brand-700 hover:bg-brand-50"
                       >
-                        Retry page render
+                        Try again
                       </button>
                     </div>
                   ) : (
                     <img
-                      src={`${projectDocumentPageUrl(project.id, doc.file.name, page, doc.file.rev)}${imgNonce ? `&r=${imgNonce}` : ""}`}
+                      src={pageUrl}
                       alt={`${doc.file.name} page ${page}`}
-                      className="block h-auto w-full select-none"
+                      className={`block h-auto w-full select-none ${pageLoading ? "min-h-[60vh] opacity-20" : ""}`}
                       draggable={false}
-                      onLoad={() => { if (activeField) reveal(activeField); }}
+                      onLoad={() => {
+                        setShownPage(pageUrl);
+                        if (activeField) reveal(activeField);
+                        // Have the next page ready, so turning it is immediate.
+                        if (page < doc.pageCount) {
+                          nextPage.current = new Image();
+                          nextPage.current.src = projectDocumentPageUrl(project.id, doc.file.name, page + 1, doc.file.rev);
+                        }
+                      }}
                       onError={() => setImgError(true)}
                     />
                   )}
+                  {pageLoading && <p role="status" className="absolute left-1/2 top-24 z-30 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-800 shadow-md">
+                    <Loader2 className="h-5 w-5 animate-spin text-brand-600" /> Loading page {page}…
+                  </p>}
                   {/* The overlay and page share the same preview values. */}
                   {doc.editable && !imgError &&
                     pageFields.map((f) => {
@@ -656,6 +689,7 @@ export default function OrderDocumentModal({
                         <textarea
                           key={f.name}
                           data-pdf-field={f.name}
+                          tabIndex={layout === "page" ? undefined : -1}
                           aria-label={f.label}
                           value={val}
                           disabled={locked}
@@ -669,6 +703,7 @@ export default function OrderDocumentModal({
                           key={f.name}
                           type="text"
                           data-pdf-field={f.name}
+                          tabIndex={layout === "page" ? undefined : -1}
                           aria-label={f.label}
                           value={val}
                           disabled={locked}
@@ -694,28 +729,28 @@ export default function OrderDocumentModal({
                         onClick={() => setTab("pending")}
                         aria-pressed={tab === "pending"}
                       >
-                        Pending ({unresolvedPendingCount})
+                        To check ({unresolvedPendingCount})
                       </button>
                       <button
                         type="button"
                         onClick={() => setTab("all")}
                         aria-pressed={tab === "all"}
                       >
-                        All Fields ({doc.fields.length})
+                        All fields ({doc.fields.length})
                       </button>
                     </div>
                     {draftRestored && (
                       <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
-                        Restored your unsaved local draft for this revision.
+                        Your earlier edits are back. They are not in Dropbox yet.
                       </p>
                     )}
                   </div>
 
-                  <div className="pdf-fields min-h-0 flex-1 overflow-y-auto px-4 py-3">
+                  <div tabIndex={locked ? 0 : undefined} role="region" aria-label="PDF fields" className="pdf-fields min-h-0 flex-1 overflow-y-auto px-4 py-3">
                     {sidebarFields.length === 0 ? (
                       <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800 flex items-center gap-2">
                         <CheckCircle2 className="h-4 w-4 shrink-0" />
-                        No pending fields flagged on this PDF.
+                        Nothing to check on this PDF.
                       </div>
                     ) : (
                       sidebarFields.map((f) => {
@@ -747,7 +782,7 @@ export default function OrderDocumentModal({
                                 </span>
                               ) : reason ? (
                                 <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-900">
-                                  Pending
+                                  Check
                                 </span>
                               ) : f.richText ? (
                                 <span className="rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
@@ -758,7 +793,7 @@ export default function OrderDocumentModal({
                             {reason && <p className="mb-2 text-xs text-amber-800">{reason}</p>}
                             {candidate && candidate !== val.trim() && f.editable && !/^\[VERIFY\b/i.test(candidate) && (
                               <div className="my-2 rounded-lg bg-white p-2 text-xs text-slate-700">
-                                <p className="break-words">Order · {candidate}</p>
+                                <p className="break-words">The order says: {candidate}</p>
                                 <button type="button" disabled={locked} className="text-brand-700 underline font-semibold" onClick={() => {
                                   if (!confirm("Use this order value for " + f.label + "? Verify it applies to this site.\n\n" + candidate)) return;
                                   selectField(f);
@@ -798,10 +833,10 @@ export default function OrderDocumentModal({
                   {doc.editable && (
                     <div className="pdf-footer space-y-2.5 border-t border-slate-200 bg-slate-50 px-4 py-3">
                       {cleanupOnly && !unsynced ? (
-                        <p className="text-xs text-slate-600">PDF only · The order stays unchanged.</p>
+                        <p className="text-xs text-slate-600">This changes the PDF only. The order stays the same.</p>
                       ) : orderLockedForSync ? (
                         <p className="text-[11px] text-slate-500">
-                          PDF-only save · order is already {project.status}
+                          Saves to the PDF only. To change the order too, use “Reopen for review”.
                         </p>
                       ) : (
                         <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
@@ -810,7 +845,7 @@ export default function OrderDocumentModal({
                             checked={syncOrderFields}
                             disabled={locked}
                             onChange={(e) => setSyncOrderFields(e.target.checked)}
-                            className="h-3.5 w-3.5 rounded border-slate-300 text-brand-600 disabled:opacity-50"
+                            className="rounded border-slate-300 text-brand-600 disabled:opacity-50"
                           />
                           Also update matching order fields
                         </label>
@@ -830,27 +865,29 @@ export default function OrderDocumentModal({
                         </div>
                       )}
                       {unsynced && <div className="text-xs space-y-1">
-                        <p className="break-words">Pending order update · {Object.keys(unsynced).map(n => doc.fields.find(f => f.name === n)?.label).join(", ")}</p>
-                        <button disabled={saving} onClick={() => void handleSave(true)} className="underline font-semibold text-brand-700">Review and retry order sync</button>
-                        <button disabled={saving} onClick={() => {setUnsynced(null);setSaveNotice({tone:"warn",text:"Saved to Dropbox only."});}} className="ml-2 underline">Keep PDF only</button>
+                        <p className="break-words">Not updated in the order yet: {Object.keys(unsynced).map(n => doc.fields.find(f => f.name === n)?.label).join(", ")}</p>
+                        <button disabled={saving} onClick={() => void handleSave(true)} className="underline font-semibold text-brand-700">Update the order</button>
+                        <button disabled={saving} onClick={() => {setUnsynced(null);setSaveNotice({tone:"warn",text:"Saved to Dropbox. The order was not changed."});}} className="ml-2 underline">Keep PDF only</button>
                       </div>}
                       {conflictLatest && (
                         <div className="space-y-2 text-xs">
                           {compare.map(({name,label,mine,latest}) => <fieldset key={name}>
-                            <legend className="font-semibold">{label}</legend>
-                            {(["latest","mine"] as const).map(choice => <label key={choice} className="flex items-start gap-2 py-2 break-all">
+                            <legend className="font-semibold">{label}: which one is correct?</legend>
+                            {(["latest","mine"] as const).map(choice => <label key={choice} className="flex min-h-11 items-center gap-2 break-words">
                               <input type="radio" name={"pick-"+name} disabled={choice==="mine" && !latest?.editable} checked={choices[name]===choice} onChange={()=>setChoices(prev=>({...prev,[name]:choice}))} />
-                              {choice==="mine" ? "My edit · " + (mine || "(blank)") : "Dropbox · " + (latest?.value || "(blank or removed)")}
+                              {choice==="mine" ? "My edit: " + (mine || "(empty)") : "In Dropbox: " + (latest?.value || "(empty or removed)")}
                             </label>)}
                           </fieldset>)}
-                          <button type="button" disabled={compare.some(c=>!choices[c.name])} onClick={handleReapplyAfterConflict} className="font-semibold underline disabled:opacity-50">Load latest with selected edits</button>
+                          <button type="button" disabled={compare.some(c=>!choices[c.name])} onClick={handleReapplyAfterConflict} className="w-full rounded-lg bg-brand-600 px-3 font-semibold text-white hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50">Use my choices</button>
                         </div>
                       )}
-                      <button
+                      {!conflictLatest && <button
                         type="button"
                         onClick={() => void handleSave()}
                         disabled={locked || (!changedCount && !cleanupOnly)}
-                        className="flex w-full items-center justify-center gap-2 rounded-lg bg-brand-600 px-3 py-2 text-xs font-semibold text-white shadow-sm hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+                        className={`flex w-full items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${cleanupOnly
+                          ? "border border-slate-300 bg-white text-brand-700 hover:bg-slate-50"
+                          : "bg-brand-600 text-white shadow-sm hover:bg-brand-700"}`}
                       >
                         {saving ? (
                           <>
@@ -859,7 +896,7 @@ export default function OrderDocumentModal({
                         ) : (
                           cleanupOnly ? "Remove staff notes from Dropbox PDF" : `Save to Dropbox${changedCount > 0 ? ` (${changedCount})` : ""}`
                         )}
-                      </button>
+                      </button>}
                     </div>
                   )}
                 </>
