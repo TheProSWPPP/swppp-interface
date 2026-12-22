@@ -58,7 +58,7 @@ it("counts one Mississippi NOI once and keeps asking which one applies until the
 it("does not accept the other Mississippi NOI after the size is corrected", () => {
   const p = { stateTemplateName: "Mississippi Large", landDisturbanceArea: 3 } as unknown as Project;
   const issue = (project: Project) => deliveryChecks(project, [{ documentKey: "noi" }]).issues.find(({ name }) => name.includes("NOI"));
-  expect(issue(p)).toEqual({ name: "Small Construction NOI", reason: "Check that the folder has this NOI" });
+  expect(issue(p)).toEqual({ name: "Small Construction NOI", reason: "Check that the PDF is this type of NOI" });
   expect(issue({ ...p, landDisturbanceArea: 8 })).toBeUndefined();
 });
 

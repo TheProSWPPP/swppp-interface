@@ -24,10 +24,10 @@ export function inputChecks(p: Project, review: OrderEnvironmentReview) {
   if (!p.projectAddress?.trim()) add("Project address", "order-input-projectAddress");
   if (!p.state?.trim() && !stateHold) add("Project state", "order-input-state");
   if (!p.county?.trim()) add("Project county", "order-field-county");
-  else if (describedCounty(p)) add("County differs from the description", "order-field-county");
+  else if (describedCounty(p)) add(`Check county (description says ${describedCounty(p)})`, "order-field-county");
   const acreageHold = !p.isIndustrial && !!acreageCheck(p).hold;
-  if (!hasRecordedAcreage(p.landDisturbanceArea)) add("Disturbed acreage", "order-input-landDisturbanceArea", acreageHold);
-  else if (acreageHold) add("Confirm acreage", "order-input-landDisturbanceArea", true);
+  if (!hasRecordedAcreage(p.landDisturbanceArea)) add("Disturbed acreage", "order-acreage", acreageHold);
+  else if (acreageHold) add("Confirm acreage", "order-acreage", true);
   if (!p.projectDescription?.trim()) add("Project description", "order-input-projectDescription");
   if (!p.sequenceActivities?.trim()) add("Sequence of activities", "order-input-sequenceActivities");
   const start = toDateInputFormat(p.projectStartDate, true);

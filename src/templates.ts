@@ -528,7 +528,7 @@ export function orderDocuments(p: Project): string[] {
 export function noiNote(p: Project, name: string) {
   if (name === EITHER_NOI) return "Confirm the acreage to know which one applies";
   const corrected = getTemplateName(orderTemplate(p)) !== getTemplateName(p.stateTemplateId || p.stateTemplateName);
-  return corrected && ["NOI Packet", "Small Construction NOI"].includes(name) ? "Check that the folder has this NOI" : "";
+  return corrected && ["NOI Packet", "Small Construction NOI"].includes(name) ? "Check that the PDF is this type of NOI" : "";
 }
 
 export function getAvailableDocumentLink(value: unknown): string | undefined {

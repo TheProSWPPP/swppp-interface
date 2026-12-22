@@ -18,7 +18,7 @@ import "./order-workspace.css";
 import { orderFiles } from "../orderFiles";
 import { preparationNote } from "../orderReadiness";
 import { isIntakeOrder } from "../../lib/orderIntake.js";
-import { acreageCheck, acreageReview, scanFields } from "../../lib/orderChecks.js";
+import { acreageCheck, acreageReview, describedCounty, scanFields } from "../../lib/orderChecks.js";
 import {changedProjectFields,reconcileProjectSave,preserveDirtyBaseline,mergeConflictResolution,type ProjectSaver} from '../projectPersistence';
 import { useState, useEffect, useRef } from "react";
 import type { Project } from "../data";
@@ -56,6 +56,7 @@ import {
   FileText,
   ExternalLink,
   Loader2,
+  RefreshCw,
   Calendar,
   AlertTriangle,
   CreditCard,
@@ -198,7 +199,7 @@ export default function ProjectDetail({
       const failure = error as Error & {conflicts?: string[]; project?: Project};
       const detail = failure.message || "";
       setSaveError(/^(State check failed:|Plan verification changed)|before approving\.$/.test(detail) ? detail :
-        failure.conflicts?.length ? `Changed by someone else: ${failure.conflicts.join(", ")}. Your edits are kept.` :
+        failure.conflicts?.length ? `Changed by someone else: ${failure.conflicts.map(field => field.replace(/[A-Z]/g, " $&").toLowerCase()).join(", ")}. Your edits are kept.` :
         "Save failed. Your edits are kept.");
       setConflictProject(failure.project || null);
       setConflictFields(Array.isArray(failure.conflicts) ? failure.conflicts : []);
@@ -675,6 +676,13 @@ export default function ProjectDetail({
 
   const hasUnsavedChanges = !isApproved && Object.keys(changedProjectFields(baseline.current, formData).patch).length > 1;
   const acreage = acreageCheck(formData);
+  const acreageHeld = !!acreage.hold && !formData.isIndustrial;
+  const otherCounty = isApproved ? "" : describedCounty(formData);
+  const drawingsUrl = getAvailableDocumentLink(formData.civilDrawingsLink);
+  const confirmAcreage = (acres: number) => {
+    if (acres !== formData.landDisturbanceArea) handleChange("landDisturbanceArea", acres);
+    handleChange("acreageConfirmed", acreageReview({ ...formData, landDisturbanceArea: acres }));
+  };
   const approveHint = approveDisabledReason({
     isGenerating,
     isRetriggering,
@@ -683,7 +691,6 @@ export default function ProjectDetail({
     newVersion,
     plansUploaded: formData.plansUploaded,
     isIndustrial: formData.isIndustrial,
-    acreageHold: acreage.hold,
     verificationResetFields,
   });
 
@@ -1201,7 +1208,7 @@ export default function ProjectDetail({
                 />
               </div>
 
-              <div className="space-y-2">
+              <div id="order-acreage" tabIndex={-1} className="space-y-2 scroll-mt-4">
                 <label htmlFor="order-input-landDisturbanceArea" className="text-sm font-medium text-slate-700">
                   Est. Acres Disturbed<AiBadge field="landDisturbanceArea" />
                 </label>
@@ -1220,17 +1227,28 @@ export default function ProjectDetail({
                   placeholder="e.g., 2.5"
                   disabled={isApproved}
                 />
-                {historicalArea && !isApproved && <p className="text-sm text-amber-800">
+                {historicalArea && !isApproved && !acreageHeld && <p className="text-sm text-amber-800">
                   Recorded acreage: {historicalArea}. Enter an exact number to replace it.
                 </p>}
                 {acreage.estimated && !acreage.hold && <p className="text-sm text-slate-600">Rough estimate from the drawings scan.</p>}
-                {acreage.hold && !formData.isIndustrial && (!isApproved || isGenerated) && <p className="text-sm text-amber-800" role="status">{acreage.hold}</p>}
-                {acreage.hold && hasRecordedAcreage(formData.landDisturbanceArea) && !formData.isIndustrial && !isApproved && <button
-                  type="button"
-                  disabled={isSaving || isAnalyzing}
-                  onClick={() => handleChange("acreageConfirmed", acreageReview(formData))}
-                  className="px-3 py-2 border border-amber-300 text-sm font-medium rounded-lg text-amber-900 bg-amber-50 hover:bg-amber-100 disabled:opacity-70"
-                >I checked the drawings: {formData.landDisturbanceArea} {Number(formData.landDisturbanceArea) === 1 ? "acre" : "acres"} is correct</button>}
+                {acreage.confirmed && <p className="flex items-center gap-1.5 text-sm text-green-700" role="status"><CheckCircle className="h-4 w-4" aria-hidden="true" />Acreage confirmed</p>}
+                {acreageHeld && isGenerated && <p className="text-sm text-amber-800">{acreage.why} Check the drawings. To confirm or correct it, use “Reopen for review”.</p>}
+                {acreageHeld && !isApproved && <div role="status" className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                  <p>{acreage.why}</p>
+                  <p className="font-semibold">Check {drawingsUrl
+                    ? <a href={drawingsUrl} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">the drawings</a>
+                    : "the drawings"}, then click the correct acreage:</p>
+                  <div className="flex flex-wrap gap-2">
+                    {acreage.choices.map(acres => <button
+                      key={acres}
+                      type="button"
+                      disabled={isAnalyzing}
+                      onClick={() => confirmAcreage(acres)}
+                      className="min-h-11 rounded-lg border border-amber-400 bg-white px-4 py-2 font-semibold hover:bg-amber-100 disabled:opacity-70"
+                    >{acres} {acres === 1 ? "acre" : "acres"} is correct</button>)}
+                  </div>
+                  <p>Another number? Type it in the box above.</p>
+                </div>}
               </div>
             </div>
           </section>
@@ -1383,6 +1401,7 @@ export default function ProjectDetail({
 
                 if (folderUnavailable && !docLink && (!receipt || receipt.outcome === "produced")) return null;
                 const isClickable = !!docLink;
+                const awaitingApproval = automated && !receipt && !isApproved && !isGenerationProblem && !isClickable && !isProjectReady;
                 const Row = isClickable ? "a" : "div";
                 const templateLink = getTemplateDocLink(
                   orderTemplate(project),
@@ -1435,27 +1454,23 @@ export default function ProjectDetail({
                             "(Automated)"}
                         </span>
                         {isManualTarget && !receipt && !dropboxFiles.length && (
-                          <span className="text-[10px] text-orange-600 font-bold uppercase tracking-tight">
-                            Manual - Pending Automation
-                          </span>
+                          <span className="text-xs font-medium text-slate-700">Prepared by staff</span>
                         )}
                         {receipt && receipt.outcome !== "produced" && (
                           <span className="text-xs font-medium text-slate-700">
                             {{failed:"Output failed",not_configured:"Not configured",review_required:"Needs review"}[receipt.outcome]}
                           </span>
                         )}
-                        <span className="text-xs leading-relaxed text-slate-600">
-                          {receipt ? receipt.outcome === "produced" ? !docLink ? "File produced · Link unavailable" : "Provider file recorded" : receipt.reason : isClickable ? "File link recorded" : dropboxFiles.length ? "Check folder · Staff review needed" : "Output unverified · File link unavailable"}
-                        </span>
+                        {(!awaitingApproval || dropboxFiles.length > 0) && <span className="text-xs leading-relaxed text-slate-600">
+                          {receipt ? receipt.outcome === "produced" ? !docLink ? "File produced · Link unavailable" : "Provider file recorded" : receipt.reason : isClickable ? "File link recorded" : dropboxFiles.length ? "Check folder · Staff review needed" : "No file link recorded"}
+                        </span>}
                         {automated && !receipt && !isClickable && project.status === "Approved for Generation" && (
                           <span className="text-xs leading-relaxed text-slate-600">
                             Approval recorded
                           </span>
                         )}
-                        {automated && !receipt && !isApproved && !isGenerationProblem && !isClickable && !isProjectReady && (
-                          <span className="text-[10px] text-slate-400 font-bold uppercase tracking-tight">
-                            Awaiting Approval
-                          </span>
+                        {awaitingApproval && (
+                          <span className="text-xs font-medium text-slate-700">Created after approval</span>
                         )}
                       </div>
                       {isClickable && (
@@ -1653,7 +1668,7 @@ export default function ProjectDetail({
                       </>
                     ) : (
                       <>
-                        <Loader2 className="-ml-1 mr-2 h-4 w-4" />
+                        <RefreshCw className="-ml-1 mr-2 h-4 w-4" />
                         Refresh environmental data (Soil, Waterbodies, Endangered, MS4)
                       </>
                     )}
@@ -1663,7 +1678,7 @@ export default function ProjectDetail({
                     onClick={handleApprove}
                     disabled={
                       !!conflictProject || isGenerating || isRetriggering || isSaving || isAnalyzing ||
-                      (!formData.plansUploaded && !formData.isIndustrial) || (!!acreage.hold && !formData.isIndustrial)
+                      (!formData.plansUploaded && !formData.isIndustrial) || acreageHeld
                     }
                     className="w-full flex items-center justify-center px-4 py-2.5 border border-transparent text-sm font-medium rounded-lg text-white bg-brand-600 hover:bg-brand-700 focus:ring-4 focus:ring-brand-500/20 disabled:opacity-70 disabled:cursor-not-allowed transition-all shadow-md shadow-brand-600/20"
                   >
@@ -1686,6 +1701,11 @@ export default function ProjectDetail({
                       {approveHint}
                     </p>
                   )}
+                  {acreageHeld && <button
+                    type="button"
+                    onClick={() => focusOrderSection("order-acreage")}
+                    className="min-h-11 w-full text-left text-sm font-semibold text-amber-900 underline underline-offset-4"
+                  >Confirm the acreage to approve</button>}
                 </>
               )}
 
@@ -1723,7 +1743,7 @@ export default function ProjectDetail({
                       </>
                     ) : (
                       <>
-                        <Loader2 className="-ml-1 mr-2 h-4 w-4" />
+                        <RefreshCw className="-ml-1 mr-2 h-4 w-4" />
                         Refresh environmental data (Soil, Waterbodies, Endangered, MS4)
                       </>
                     )}
@@ -1732,8 +1752,8 @@ export default function ProjectDetail({
                   {isGenerated && (
                     <details>
                     <summary className="text-sm font-semibold cursor-pointer text-slate-700 py-2">More actions</summary>
-                    {!project.plansUploaded ? <p className="text-sm text-amber-800">Reopen and verify the plans before generating again.</p>
-                      : acreage.hold && <p className="text-sm text-amber-800">Reopen and confirm the acreage before generating again.</p>}
+                    {!project.plansUploaded ? <p className="text-sm text-amber-800">Use “Reopen for review” and verify the plans before generating again.</p>
+                      : acreage.hold && <p className="text-sm text-amber-800">Use “Reopen for review” and confirm the acreage before generating again.</p>}
                     <button
                       onClick={handleGenerateAgain}
                       disabled={isGenerating || isRetriggering || isSaving || !project.plansUploaded || !!acreage.hold || isAnalyzing}
@@ -1772,8 +1792,8 @@ export default function ProjectDetail({
             )}
             <div className="order-field-grid grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-8">
               <div id="order-field-coordinates" tabIndex={-1} className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-sm font-medium text-slate-700">
+                <div className="flex flex-wrap items-center justify-between gap-x-3">
+                  <label className="shrink-0 text-sm font-medium text-slate-700">
                     Coordinates
                     {(formData.aiFilledFields?.includes("latitude") || formData.aiFilledFields?.includes("longitude")) && (
                       <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-violet-600 bg-violet-50 border border-violet-200 rounded px-1 py-0.5 ml-1.5 align-middle leading-none">
@@ -1842,6 +1862,7 @@ export default function ProjectDetail({
                   disabled={isApproved}
                 />
                   {environmentalSaveHint("county")}
+                  {otherCounty && <p className="text-sm text-amber-800">The project description names a different county: {otherCounty}. Correct the one that is wrong. The documents use the county in this field.</p>}
               </div>
 
               <div className="space-y-3">
