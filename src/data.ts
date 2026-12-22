@@ -45,6 +45,9 @@ export interface Project {
   endangeredSpecies: string;
   waterway: string;
   landDisturbanceArea: number;
+  acreageConfirmed?: { scan: string; acres: number | null; drawings: string } | null;
+  acreageScans?: { acres: number; rough: boolean }[];
+  acreageAnswer?: string;
   tceqSegment?: string;
   county?: string;
   state?: string;

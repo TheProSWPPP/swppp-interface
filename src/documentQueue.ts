@@ -1,4 +1,5 @@
 import type { Project, ProjectStatus } from "./data";
+import { getAvailableDocumentLink } from "./templates";
 import { toDateInputFormat } from "./utils";
 
 // One status grouping for the Documents tiles AND the project list, so a tile count always
@@ -136,13 +137,15 @@ export function visibleSlice<T>(items: T[], shown: number): { items: T[]; remain
 }
 
 export const DAILY_REVIEW_DAYS = 14;
+// Orders with no document folder stay in daily work longer, so a stuck order is not hidden once it is late.
+export const DAILY_UNFINISHED_DAYS = 60;
 export type QueueSort = "due" | "newest" | "name";
 export type QueueFilter = "daily" | "older" | "all" | "historical" | DocumentGroup;
 
 export function projectQueue(projects: Project[], query: string, filter: QueueFilter, sort: QueueSort, now = new Date()) {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   // Include today and the previous N-1 calendar days, even across daylight saving changes.
-  const firstDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() - DAILY_REVIEW_DAYS + 1);
+  const firstDay = (days: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1);
   const terms = query.toLowerCase().trim().split(/\s+/);
   const hits = projects.filter(p => {
     const text = [p.projectName, p.companyName, p.email, p.contactName, p.projectAddress, p.city, p.state, p.id]
@@ -159,7 +162,8 @@ export function projectQueue(projects: Project[], query: string, filter: QueueFi
     // A failed run still needs attention, regardless of the original deadline.
     // Keep requests with unknown receipt dates visible until staff can place them.
     const received = parseWallDate(project.dateReceived);
-    const older = historical || (project.status === "Pending Review" && !!received && received < firstDay);
+    const older = historical || (project.status === "Pending Review" && !!received &&
+      received < firstDay(getAvailableDocumentLink(project.folderLink) ? DAILY_REVIEW_DAYS : DAILY_UNFINISHED_DAYS));
     const workload = group === "ready" ? null : older ? "older" : "daily";
     if (workload) counts[workload]++;
     if (filter !== "all" && filter !== group && filter !== workload && !(filter === "historical" && historical)) continue;

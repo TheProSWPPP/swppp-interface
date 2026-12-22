@@ -1,10 +1,11 @@
+import { acreageCheck, describedCounty } from "../lib/orderChecks.js";
 import { stateCheckHold } from "../lib/stateCheckHold.js";
 import type { Project } from "./data";
 import { finishBeforeStart, parseWallDate } from "./documentQueue";
 import type { ProjectDropboxFile } from "./lib/projectDocumentsApi";
 import { documentReviewNote, orderFiles } from "./orderFiles";
 import { hasRecordedAcreage, type OrderEnvironmentReview } from "./orderReview";
-import { STATE_TEMPLATES, isAutomatedDocument } from "./templates";
+import { STATE_TEMPLATES, isAutomatedDocument, noiNote } from "./templates";
 import { toDateInputFormat } from "./utils";
 
 export function knownTemplate(project: Project) {
@@ -23,7 +24,10 @@ export function inputChecks(p: Project, review: OrderEnvironmentReview) {
   if (!p.projectAddress?.trim()) add("Project address", "order-input-projectAddress");
   if (!p.state?.trim() && !stateHold) add("Project state", "order-input-state");
   if (!p.county?.trim()) add("Project county", "order-field-county");
-  if (!hasRecordedAcreage(p.landDisturbanceArea)) add("Disturbed acreage", "order-input-landDisturbanceArea");
+  else if (describedCounty(p)) add("County differs from the description", "order-field-county");
+  const acreageHold = !p.isIndustrial && !!acreageCheck(p).hold;
+  if (!hasRecordedAcreage(p.landDisturbanceArea)) add("Disturbed acreage", "order-input-landDisturbanceArea", acreageHold);
+  else if (acreageHold) add("Confirm acreage", "order-input-landDisturbanceArea", true);
   if (!p.projectDescription?.trim()) add("Project description", "order-input-projectDescription");
   if (!p.sequenceActivities?.trim()) add("Sequence of activities", "order-input-sequenceActivities");
   const start = toDateInputFormat(p.projectStartDate, true);
@@ -91,6 +95,7 @@ export function deliveryChecks(p: Project, folder: Pick<ProjectDropboxFile, "doc
       } else if (!automated && key !== "swppp") reason = "Check manually";
       else if (folder !== null) reason = "Check Dropbox for this PDF";
     }
+    if (!reason) reason = noiNote(p, name);
     if (reason) issues.push({ name, reason });
     else if (automated && count === 1) matches++;
   }

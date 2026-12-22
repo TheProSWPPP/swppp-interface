@@ -10,7 +10,7 @@ import {ensureContactLookups,registerImportContactLookup,lookupMessages} from '.
 import {ensureImportReceipts,claimImportRow,completeImportRow,finalizeImportJob} from './lib/leadImportReceipts.js';
 import {wordpressCheck} from './lib/wpPrivateInventory.js';
 import {fetchPublishedWordpressPosts} from './lib/wpPublishedInventory.js';
-import {stripGenerationMetadata,projectGenerationView,updateProject,mergeProjectPatch,mergePlanAnalysis,recordGenerationDispatchFailure,registerGenerationResultRoute,callbackSecretValid} from './lib/projectGenerationResults.js';
+import {stripGenerationMetadata,projectGenerationView,updateProject,mergeProjectPatch,mergePlanAnalysis,withPlanAnalysis,recordGenerationDispatchFailure,registerGenerationResultRoute,callbackSecretValid} from './lib/projectGenerationResults.js';
 import { projectListSummary } from './lib/projectListView.js';
 import { createDropboxBridgeClient, registerProjectDocumentRoutes, folderIdentitySchema, rememberGeneratedFolder } from './lib/projectDocuments.js';
 import {createApprovalObservationRecorder} from './lib/sdrApprovalObservations.js';
@@ -5534,7 +5534,8 @@ app.get("/api/projects/:id", async (req, res) => {
 });
 
 app.post("/api/projects", async (req, res) => {
-  const newProject = { ...stripGenerationMetadata(req.body), id: req.body.id };
+  // Only a person looking at the scanned order can confirm its acreage.
+  const newProject = { ...stripGenerationMetadata(req.body), id: req.body.id, acreageConfirmed: undefined };
   if (!newProject.id) newProject.id = Date.now().toString();
   // Default to "New" status if not provided (allows external webhooks to set their own status)
   if (!newProject.status) newProject.status = "New";
@@ -7421,8 +7422,12 @@ app.post("/api/projects/:id/analyze-plans", upload.single("file"), async (req, r
         : null;
     }
 
+    // Lets a confirmation of the acreage apply to this scan only.
+    analysisData._scan = crypto.randomUUID();
+
     // Merge only analysis-owned fields under the same row lock as staff/results.
     if (process.env.DATABASE_URL) await mergePlanAnalysis(pool, id, analysisData);
+    else memoryProjects = memoryProjects.map((p) => (p.id === id ? withPlanAnalysis(p, analysisData) : p));
 
     res.json({ data: analysisData });
   } catch (err) {

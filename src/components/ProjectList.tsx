@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import {
   DAILY_REVIEW_DAYS,
+  DAILY_UNFINISHED_DAYS,
   DOCUMENT_GROUPS,
   DOCUMENT_PAGE_SIZE,
   documentStatusLabel,
@@ -269,7 +270,8 @@ export default function ProjectList(props: ProjectListProps) {
         )}
         {statusFilter === "daily" && (
           <p className="queue-hint">
-            Pending reviews from the last {DAILY_REVIEW_DAYS} days, plus undated requests and active work. See{" "}
+            Pending reviews from the last {DAILY_REVIEW_DAYS} days, orders without documents from the last{" "}
+            {DAILY_UNFINISHED_DAYS} days, undated requests and active work. See{" "}
             <button type="button" onClick={() => changeFilter("older")}>
               Older review ({counts.older})
             </button>
@@ -278,7 +280,7 @@ export default function ProjectList(props: ProjectListProps) {
         )}
         {statusFilter === "older" && (
           <p className="queue-hint">
-            Pending reviews received at least {DAILY_REVIEW_DAYS} days ago and legacy approvals over 30 days
+            Pending reviews received at least {DAILY_REVIEW_DAYS} days ago ({DAILY_UNFINISHED_DAYS} without documents) and legacy approvals over 30 days
             past due.{" "}
             <button type="button" onClick={() => changeFilter("historical")}>
               Past approvals only ({counts.historical})
