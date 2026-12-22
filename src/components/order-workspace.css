@@ -85,3 +85,13 @@
   .order-workspace .order-sheet a[href*="google.com/maps"] {min-height:44px}
   .order-workspace .order-files button {min-height:44px}
 }
+
+/* Easier to read: nothing under 12px, status lines at 13px, and text boxes that grow with what is in them. */
+.order-workspace :is(.text-\[9px\],.text-\[10px\],.text-\[11px\]) { font-size:12px; line-height:1.4; }
+.order-workspace .text-xs,
+.order-workspace :is(.order-crumb .queue-status,.order-readiness>div>span,.order-readiness .prep-hint) { font-size:13px; }
+.order-workspace .order-sheet textarea { field-sizing:content; min-height:82px; max-height:340px; }
+.order-workspace .order-sheet input[type=date]:focus-within { outline:2px solid var(--queue-blue); outline-offset:2px; }
+.order-workspace .order-sheet input[type=checkbox] { width:20px; height:20px; flex-shrink:0; }
+/* Staff open many orders in a row, so the page settles quickly here. */
+.order-workspace .survey-header .survey-print,.order-workspace .survey-trace,.order-workspace .order-detail-body { animation-duration:.2s; }

@@ -80,7 +80,7 @@ describe("document readiness", () => {
       checks(fields)
         .filter((i) => i.required)
         .map((i) => i.target),
-    ).toEqual(["order-actions", "order-input-state"]);
+    ).toEqual(["order-verify-plans", "order-input-state"]);
     expect(checks({ ...fields, isIndustrial: true }).some((i) => i.required)).toBe(false);
     expect(
       checks({

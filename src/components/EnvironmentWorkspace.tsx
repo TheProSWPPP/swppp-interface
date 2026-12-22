@@ -391,7 +391,7 @@ export default function EnvironmentWorkspace(props: Props) {
       <header className="env-banner survey-header">
         <SurveyPrint />
         <div>
-          <h4 id="order-environment-heading">
+          <h4 id="order-environment-heading" aria-level={2}>
             <ScanLine size={22} />
             Location &amp; Environmental
           </h4>
