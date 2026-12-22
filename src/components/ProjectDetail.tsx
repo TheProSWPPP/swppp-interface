@@ -3,7 +3,8 @@ import { SectionLinks, SurveyPrint } from "./SurveyHeader";
 import CivilReview from "./CivilReview";
 import { useCivilStatus } from "./useCivilStatus";
 import ProjectMap from "./ProjectMap";
-import { sitePoint } from "../siteMap";
+import { sitePoint, type SitePoint } from "../siteMap";
+import { siteMoved } from "../lib/siteMoved";
 import OrderReadiness from "./OrderReadiness";
 import { documentValue } from "../../lib/documentValues.js";
 import type { LeaveOrder } from "../orderNavigation";
@@ -247,6 +248,24 @@ export default function ProjectDetail({
     // After a failure, keep the alert in place until the requested action runs.
     // Retrying on blur could move Back or Retry out from under the pointer.
     if (!saving.current && !saveError) void onUpdate(currentForm.current);
+  };
+
+  // The county belongs to the coordinates it was looked up for. Blank is safe: generation looks it up again.
+  const siteBefore = useRef<{ id: string; point: SitePoint } | null>(null);
+  const [countyRemoved, setCountyRemoved] = useState<{ id: string; name: string } | null>(null);
+  const startSiteEdit = () => {
+    const point = sitePoint(currentForm.current.latitude, currentForm.current.longitude);
+    if (point) siteBefore.current = { id: project.id, point };
+  };
+  const finishSiteEdit = () => {
+    const { latitude, longitude, county, countyFips } = currentForm.current;
+    const point = sitePoint(latitude, longitude);
+    const before = siteBefore.current;
+    if (!point || before?.id !== project.id || !siteMoved(before.point, point) || (!county && !countyFips)) return saveOnBlur();
+    siteBefore.current = { id: project.id, point };
+    if (county) setCountyRemoved({ id: project.id, name: county });
+    handleChange("county", "");
+    handleChange("countyFips", "");
   };
 
   const currentSave = useRef(onUpdate);
@@ -1797,7 +1816,7 @@ export default function ProjectDetail({
           project={project} review={review} reviewUrl={civil.url}
           location={<>
             {!isApproved && sitePoint(formData.latitude,formData.longitude) && (!formData.city || !formData.county) && (
-              <div className="mb-4 text-sm text-slate-600">
+              <div className="mb-4 px-[17px] text-sm text-slate-600">
                 {suggestion ? <button className="font-semibold text-brand-700" onClick={() => {
                   if (!currentForm.current.county && suggestion.county) handleChange("county", suggestion.county);
                   if (!currentForm.current.city && suggestion.city) handleChange("city", suggestion.city);
@@ -1828,7 +1847,8 @@ export default function ProjectDetail({
                     type="text"
                     value={formData.latitude || ""}
                     onChange={(e) => handleChange("latitude", e.target.value)}
-                    onBlur={saveOnBlur}
+                    onFocus={startSiteEdit}
+                    onBlur={finishSiteEdit}
                     className="flex-1 text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
                     placeholder="Lat"
                     disabled={isApproved}
@@ -1840,7 +1860,8 @@ export default function ProjectDetail({
                     type="text"
                     value={formData.longitude || ""}
                     onChange={(e) => handleChange("longitude", e.target.value)}
-                    onBlur={saveOnBlur}
+                    onFocus={startSiteEdit}
+                    onBlur={finishSiteEdit}
                     className="flex-1 text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
                     placeholder="Long"
                     disabled={isApproved}
@@ -1879,6 +1900,7 @@ export default function ProjectDetail({
                   disabled={isApproved}
                 />
                   {environmentalSaveHint("county")}
+                  {!formData.county && countyRemoved?.id === project.id && <p role="status" className="text-sm text-amber-800">The site moved, so {countyLabel(countyRemoved.name, formData.state)} was removed. Press "Suggest missing city or county", or type the right one.</p>}
                   {otherCounty && <p className="text-sm text-amber-800">The project description names a different county: {otherCounty}. Correct the one that is wrong. The documents use the county in this field.</p>}
               </div>
 
