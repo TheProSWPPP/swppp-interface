@@ -694,6 +694,250 @@ export default function ProjectDetail({
     verificationResetFields,
   });
 
+  // Until an order is approved, what is left to do and the approve button come first, in one place.
+  const actionsFirst = !isApproved && !isManual;
+  const nothingYet = actionsFirst && !isGenerationProblem && !recordedFileCount && !savedFolderLink;
+  const readiness = (
+    <OrderReadiness project={formData} review={review} files={dropboxFiles} folder={folderState}
+      pending={saveError ? "Resolve the save error before continuing." :
+        isSaving ? "Saving changes…" : hasUnsavedChanges ? "Edits have not been saved yet." :
+        isAnalyzing || isRetriggering || isGenerating ? approveHint : null} />
+  );
+  const actionsPanel = (
+    <section id="order-actions" aria-labelledby="order-actions-heading" tabIndex={-1}
+      className={cn(
+        "order-sheet rounded-xl border p-6 shadow-sm transition-all relative overflow-hidden",
+        isApproved
+          ? "bg-white border-green-200 ring-1 ring-green-500/10"
+          : isManual
+            ? "bg-white border-orange-200 ring-1 ring-orange-500/10"
+            : isNew
+              ? "bg-white border-slate-200"
+              : "bg-white border-brand-200 ring-1 ring-brand-500/10",
+      )}
+    >
+      {/* Status Indicator Bar */}
+      <div
+        className={cn(
+          "absolute top-0 left-0 w-full h-1",
+          isApproved
+            ? "bg-green-500"
+            : isManual
+              ? "bg-orange-500"
+              : isNew
+                ? "bg-slate-500"
+                : "bg-brand-500",
+        )}
+      />
+
+      <h4 id="order-actions-heading" aria-level={2} className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-2 flex items-center justify-between gap-2">
+        <span>Status & Actions</span>
+        {!isApproved && (
+          <span
+            role="status"
+            className={cn(
+              "ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium normal-case tracking-normal border",
+              isSaving
+                ? "bg-blue-50 text-blue-700 border-blue-200"
+                : hasUnsavedChanges
+                  ? "bg-amber-50 text-amber-800 border-amber-200"
+                  : savedToast
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : "bg-slate-50 text-slate-500 border-slate-200",
+            )}
+          >
+            {isSaving ? "Saving..." : hasUnsavedChanges ? "Unsaved changes" : "Saved"}
+          </span>
+        )}
+      </h4>
+      <p className="text-sm text-slate-500 mb-6 leading-relaxed">
+        {isGenerated
+          ? "Automated generation recorded. Check the files in Documents and confirm delivery separately."
+          : isApproved
+            ? "Approval recorded. Check the files in Documents."
+            : isGenerationProblem
+              ? "Generation needs review. Check Documents before retrying."
+              : isManual
+                ? "Marked for manual processing. Handled outside system."
+                : isNew
+                  ? "Review request details. Accept to process or delete if invalid."
+                  : "Check the details, then approve to create the documents."}
+      </p>
+      {historicalApproval(project) && <p className="mb-4 text-sm text-amber-800">Past approval · Check the original folder and delivery records before starting any new work.</p>}
+      <div className="space-y-4">
+        {actionsFirst && readiness}
+        {!isApproved && !isManual && (
+          <div className="space-y-3">
+            {!getAvailableDocumentLink(formData.civilDrawingsLink) && !savedFolderLink && (
+              <p className="text-sm text-slate-600">No drawings or folder link is recorded. Obtain the civil plans separately before verifying them.</p>
+            )}
+            <label className="flex items-center p-3 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer hover:border-brand-300 transition-colors">
+              <input
+                id="order-verify-plans"
+                type="checkbox"
+                checked={formData.plansUploaded || false}
+                disabled={isAnalyzing || planSourcesChanged(baseline.current, formData)}
+                aria-disabled={isSaving}
+                onChange={(e) =>
+                  !isSaving && handleChange("plansUploaded", e.target.checked)
+                }
+                className="h-4 w-4 text-brand-600 rounded border-slate-300 focus:ring-brand-500"
+              />
+              <span className="ml-3 text-sm font-medium text-slate-700 leading-tight">
+                {!savedFolderLink ? "I have obtained and verified the civil plans for this order" : "I verified the civil plans in Dropbox"}
+              </span>
+            </label>
+
+            <label className="flex items-center p-3 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer hover:border-brand-300 transition-colors">
+              <input
+                type="checkbox"
+                checked={formData.isIndustrial || false}
+                onChange={(e) =>
+                  handleChange("isIndustrial", e.target.checked)
+                }
+                className="h-4 w-4 text-brand-600 rounded border-slate-300 focus:ring-brand-500"
+              />
+              <span className="ml-3 text-sm font-medium text-slate-700">
+                Is Industrial Project?
+              </span>
+            </label>
+          </div>
+        )}
+
+        {isNew && (
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              onClick={handleDelete}
+              className="flex items-center justify-center px-4 py-2.5 border border-red-200 text-sm font-medium rounded-lg text-red-700 bg-white hover:bg-red-50 hover:border-red-300 transition-all shadow-sm"
+            >
+              Archive
+            </button>
+            <button
+              onClick={handleAccept}
+              disabled={isSaving}
+              className="flex items-center justify-center px-4 py-2.5 border border-transparent text-sm font-medium rounded-lg text-white bg-slate-900 hover:bg-slate-800 transition-all shadow-sm shadow-slate-900/10"
+            >
+              Accept
+            </button>
+          </div>
+        )}
+
+        {canApprove && !isApproved && !isNew && (
+          <>
+            <button
+              onClick={handleRetrigger}
+              disabled={isRetriggering || isSaving}
+              className="w-full flex items-center justify-center px-4 py-2.5 border border-amber-300 text-sm font-medium rounded-lg text-amber-900 bg-amber-50 hover:bg-amber-100 hover:border-amber-400 disabled:opacity-70 disabled:cursor-not-allowed transition-all shadow-sm"
+            >
+              {isRetriggering ? (
+                <>
+                  <Loader2 className="animate-spin -ml-1 mr-2 h-4 w-4" />
+                  Refreshing environmental data...
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="-ml-1 mr-2 h-4 w-4" />
+                  Refresh environmental data (Soil, Waterbodies, Endangered, MS4)
+                </>
+              )}
+            </button>
+
+            <button
+              onClick={handleApprove}
+              disabled={
+                !!conflictProject || isGenerating || isRetriggering || isSaving || isAnalyzing ||
+                (!formData.plansUploaded && !formData.isIndustrial) || acreageHeld
+              }
+              className="w-full flex items-center justify-center px-4 py-2.5 border border-transparent text-sm font-medium rounded-lg text-white bg-brand-600 hover:bg-brand-700 focus:ring-4 focus:ring-brand-500/20 disabled:opacity-70 disabled:cursor-not-allowed transition-all shadow-md shadow-brand-600/20"
+            >
+              {isGenerating ? (
+                <>
+                  <Loader2 className="animate-spin -ml-1 mr-2 h-4 w-4" />
+                  Processing...
+                </>
+              ) : (
+                <>
+                  <CheckCircle className="-ml-1 mr-2 h-4 w-4" />
+                  {formData.isIndustrial
+                    ? "Confirm Manual Processing"
+                    : "Approve & Generate"}
+                </>
+              )}
+            </button>
+            {approveHint && (
+              <p className="text-xs text-slate-600 leading-relaxed" role="status">
+                {approveHint}
+              </p>
+            )}
+            {acreageHeld && <button
+              type="button"
+              onClick={() => focusOrderSection("order-acreage")}
+              className="min-h-11 w-full text-left text-sm font-semibold text-amber-900 underline underline-offset-4"
+            >Confirm the acreage to approve</button>}
+          </>
+        )}
+
+        {(isApproved || isManual) && (
+          <>
+            {!newVersion && <div
+              className={cn(
+                "flex items-center justify-center p-3 rounded-lg border font-medium text-sm",
+                isManual
+                  ? "bg-orange-50 text-orange-700 border-orange-200"
+                  : "bg-green-50 text-green-700 border-green-200",
+              )}
+            >
+              {isManual ? (
+                <>
+                  <AlertTriangle className="h-4 w-4 mr-2" /> Manual
+                  Processing
+                </>
+              ) : (
+                <>
+                  <CheckCircle className="h-4 w-4 mr-2" /> {isGenerated ? "Generated" : project.status === "Ready" ? "Ready" : "Approved"}
+                </>
+              )}
+            </div>}
+
+            <button
+              onClick={handleRetrigger}
+              disabled={isRetriggering || isSaving}
+              className="w-full flex items-center justify-center px-4 py-2.5 border border-amber-300 text-sm font-medium rounded-lg text-amber-900 bg-amber-50 hover:bg-amber-100 hover:border-amber-400 disabled:opacity-70 disabled:cursor-not-allowed transition-all shadow-sm"
+            >
+              {isRetriggering ? (
+                <>
+                  <Loader2 className="animate-spin -ml-1 mr-2 h-4 w-4" />
+                  Refreshing environmental data...
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="-ml-1 mr-2 h-4 w-4" />
+                  Refresh environmental data (Soil, Waterbodies, Endangered, MS4)
+                </>
+              )}
+            </button>
+
+            {isGenerated && (
+              <details>
+              <summary className="text-sm font-semibold cursor-pointer text-slate-700 py-2">More actions</summary>
+              {!project.plansUploaded ? <p className="text-sm text-amber-800">Use “Reopen for review” and verify the plans before generating again.</p>
+                : acreage.hold && <p className="text-sm text-amber-800">Use “Reopen for review” and confirm the acreage before generating again.</p>}
+              <button
+                onClick={handleGenerateAgain}
+                disabled={isGenerating || isRetriggering || isSaving || !project.plansUploaded || !!acreage.hold || isAnalyzing}
+                className="w-full flex items-center justify-center px-4 py-2.5 border border-transparent text-sm font-medium rounded-lg text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-70 disabled:cursor-not-allowed transition-all shadow-sm"
+              >
+                {isGenerating ? "Starting generation..." : "Generate again"}
+              </button>
+              </details>
+            )}
+          </>
+        )}
+      </div>
+
+    </section>
+  );
+
   return (
     <>
     {saveError && <div role="alert" className="sticky top-2 z-30 mx-6 mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 shadow-md">
@@ -741,6 +985,7 @@ export default function ProjectDetail({
         <div className="order-heading">
               {isPending ? (
                 <div className="editable-title relative min-w-0 max-w-full group/title">
+                  <h1 className="sr-only">{formData.projectName || "Order"}</h1>
                   <span className="title-wrap" aria-hidden="true">{formData.projectName || "Project name"}</span>
                   <input
                     type="text"
@@ -757,7 +1002,7 @@ export default function ProjectDetail({
                   <div className="absolute bottom-0 left-0 w-full h-px bg-slate-200 scale-x-0 group-hover/title:scale-x-100 transition-transform origin-left" />
                 </div>
               ) : (
-                <h3 className="min-w-0 break-words text-xl font-bold text-slate-900 leading-tight">
+                <h3 role="heading" aria-level={1} className="min-w-0 break-words text-xl font-bold text-slate-900 leading-tight">
                   {project.projectName}
                 </h3>
               )}
@@ -818,7 +1063,7 @@ export default function ProjectDetail({
         <div className="lg:col-span-2 space-y-6">
           {/* Project Details */}
           <section id="order-project" aria-labelledby="order-project-heading" tabIndex={-1} className="order-sheet bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
-            <h4 id="order-project-heading" className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-6 flex items-center gap-2">
+            <h4 id="order-project-heading" aria-level={2} className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-6 flex items-center gap-2">
               <Building className="h-4 w-4" /> Project Details
             </h4>
             <div className="order-project-fields space-y-6">
@@ -1255,7 +1500,7 @@ export default function ProjectDetail({
 
           {/* Customer Details */}
           <section id="order-customer" aria-labelledby="order-customer-heading" tabIndex={-1} className="order-sheet bg-white border border-slate-200 rounded-xl p-6 shadow-sm">
-            <h4 id="order-customer-heading" className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-6 flex items-center gap-2">
+            <h4 id="order-customer-heading" aria-level={2} className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-6 flex items-center gap-2">
               <User className="h-4 w-4" /> Customer Details
             </h4>
             <div className="order-field-grid grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -1339,22 +1584,21 @@ export default function ProjectDetail({
 
         {/* Sidebar Column */}
         <div className="space-y-6">
+          {actionsFirst && actionsPanel}
           {/* Generated Documents Links */}
           <section id="order-documents" aria-labelledby="order-documents-heading" tabIndex={-1} className="order-sheet space-y-3">
-            <h4 id="order-documents-heading" className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
+            <h4 id="order-documents-heading" aria-level={2} className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
               <FileText className="h-4 w-4" /> Documents
             </h4>
-            <OrderReadiness project={formData} review={review} files={dropboxFiles} folder={folderState}
-              pending={saveError ? "Resolve the save error before continuing." :
-                isSaving ? "Saving changes…" : hasUnsavedChanges ? "Edits have not been saved yet." :
-                isAnalyzing || isRetriggering || isGenerating ? approveHint : null} />
+            {!actionsFirst && readiness}
             <div className="order-files space-y-2">
               {(!folderUnavailable || folderState === "restricted") && <p className="text-sm font-semibold text-slate-800">
                 {folderState === "restricted" ? "Verified Job Order" : dropboxFiles.length > 0
                   ? `${dropboxFiles.length} PDF${dropboxFiles.length === 1 ? "" : "s"} in Dropbox folder`
+                  : nothingYet ? `This order needs ${documentTargets.length} documents`
                   : `${recordedFileCount} of ${documentTargets.length} file links recorded`}
               </p>}
-              {!dropboxFiles.length && !folderUnavailable && <p className="text-xs leading-relaxed text-slate-600">
+              {!dropboxFiles.length && !folderUnavailable && !nothingYet && <p className="text-xs leading-relaxed text-slate-600">
                 Project status and folder links do not confirm document contents or customer delivery.
               </p>}
               {project.generationState === "stale" && <p className="text-xs text-amber-800">Earlier inputs · results need a new review.</p>}
@@ -1416,7 +1660,7 @@ export default function ProjectDetail({
                       "flex flex-col border rounded-xl transition-all overflow-hidden",
                       isClickable
                         ? "bg-white border-slate-200 shadow-sm"
-                        : "bg-slate-50 border-slate-200 opacity-80",
+                        : "bg-slate-50 border-slate-200",
                     )}
                   >
                     <Row
@@ -1444,7 +1688,7 @@ export default function ProjectDetail({
                             "text-sm font-medium transition-colors",
                             isClickable
                               ? "text-slate-700 group-hover:text-brand-600"
-                              : "text-slate-500",
+                              : "text-slate-700",
                           )}
                         >
                           {doc}{" "}
@@ -1506,7 +1750,7 @@ export default function ProjectDetail({
           {/* Quick Resources */}
           {(documentFolderLink || jobs.length > 0 || jobOrderFileLink || [project.civilDrawingsLink, project.invoiceLink, project.trelloLink].some(link => getAvailableDocumentLink(link))) &&
           <section id="order-links" aria-labelledby="order-links-heading" tabIndex={-1} className="order-sheet bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
-            <h4 id="order-links-heading" className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3">
+            <h4 id="order-links-heading" aria-level={2} className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3">
               {newVersion && <FolderOpen className="h-4 w-4" />} Quick Links
             </h4>
             <div className="flex flex-col gap-1">
@@ -1539,235 +1783,7 @@ export default function ProjectDetail({
           </section>}
 
           {/* Actions Card */}
-          <section id="order-actions" aria-labelledby="order-actions-heading" tabIndex={-1}
-            className={cn(
-              "order-sheet rounded-xl border p-6 shadow-sm transition-all relative overflow-hidden",
-              isApproved
-                ? "bg-white border-green-200 ring-1 ring-green-500/10"
-                : isManual
-                  ? "bg-white border-orange-200 ring-1 ring-orange-500/10"
-                  : isNew
-                    ? "bg-white border-slate-200"
-                    : "bg-white border-brand-200 ring-1 ring-brand-500/10",
-            )}
-          >
-            {/* Status Indicator Bar */}
-            <div
-              className={cn(
-                "absolute top-0 left-0 w-full h-1",
-                isApproved
-                  ? "bg-green-500"
-                  : isManual
-                    ? "bg-orange-500"
-                    : isNew
-                      ? "bg-slate-500"
-                      : "bg-brand-500",
-              )}
-            />
-
-            <h4 id="order-actions-heading" className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-2 flex items-center justify-between gap-2">
-              <span>Status & Actions</span>
-              {!isApproved && (
-                <span
-                  role="status"
-                  className={cn(
-                    "ml-auto inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium normal-case tracking-normal border",
-                    isSaving
-                      ? "bg-blue-50 text-blue-700 border-blue-200"
-                      : hasUnsavedChanges
-                        ? "bg-amber-50 text-amber-800 border-amber-200"
-                        : savedToast
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                          : "bg-slate-50 text-slate-500 border-slate-200",
-                  )}
-                >
-                  {isSaving ? "Saving..." : hasUnsavedChanges ? "Unsaved changes" : "Saved"}
-                </span>
-              )}
-            </h4>
-            <p className="text-sm text-slate-500 mb-6 leading-relaxed">
-              {isGenerated
-                ? "Automated generation recorded. Check the files in Documents and confirm delivery separately."
-                : isApproved
-                  ? "Approval recorded. Check the files in Documents."
-                  : isGenerationProblem
-                    ? "Generation needs review. Check Documents before retrying."
-                    : isManual
-                      ? "Marked for manual processing. Handled outside system."
-                      : isNew
-                        ? "Review request details. Accept to process or delete if invalid."
-                        : "Review accuracy. Approve to trigger generation."}
-            </p>
-            {historicalApproval(project) && <p className="mb-4 text-sm text-amber-800">Past approval · Check the original folder and delivery records before starting any new work.</p>}
-            <div className="space-y-4">
-              {!isApproved && !isManual && (
-                <div className="space-y-3">
-                  {!getAvailableDocumentLink(formData.civilDrawingsLink) && !savedFolderLink && (
-                    <p className="text-sm text-slate-600">No drawings or folder link is recorded. Obtain the civil plans separately before verifying them.</p>
-                  )}
-                  <label className="flex items-center p-3 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer hover:border-brand-300 transition-colors">
-                    <input
-                      type="checkbox"
-                      checked={formData.plansUploaded || false}
-                      disabled={isAnalyzing || isSaving || planSourcesChanged(baseline.current, formData)}
-                      onChange={(e) =>
-                        handleChange("plansUploaded", e.target.checked)
-                      }
-                      className="h-4 w-4 text-brand-600 rounded border-slate-300 focus:ring-brand-500"
-                    />
-                    <span className="ml-3 text-sm font-medium text-slate-700 leading-tight">
-                      {!savedFolderLink ? "I have obtained and verified the civil plans for this order" : "I verified the civil plans in Dropbox"}
-                    </span>
-                  </label>
-
-                  <label className="flex items-center p-3 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer hover:border-brand-300 transition-colors">
-                    <input
-                      type="checkbox"
-                      checked={formData.isIndustrial || false}
-                      onChange={(e) =>
-                        handleChange("isIndustrial", e.target.checked)
-                      }
-                      className="h-4 w-4 text-brand-600 rounded border-slate-300 focus:ring-brand-500"
-                    />
-                    <span className="ml-3 text-sm font-medium text-slate-700">
-                      Is Industrial Project?
-                    </span>
-                  </label>
-                </div>
-              )}
-
-              {isNew && (
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    onClick={handleDelete}
-                    className="flex items-center justify-center px-4 py-2.5 border border-red-200 text-sm font-medium rounded-lg text-red-700 bg-white hover:bg-red-50 hover:border-red-300 transition-all shadow-sm"
-                  >
-                    Archive
-                  </button>
-                  <button
-                    onClick={handleAccept}
-                    disabled={isSaving}
-                    className="flex items-center justify-center px-4 py-2.5 border border-transparent text-sm font-medium rounded-lg text-white bg-slate-900 hover:bg-slate-800 transition-all shadow-sm shadow-slate-900/10"
-                  >
-                    Accept
-                  </button>
-                </div>
-              )}
-
-              {canApprove && !isApproved && !isNew && (
-                <>
-                  <button
-                    onClick={handleRetrigger}
-                    disabled={isRetriggering || isSaving}
-                    className="w-full flex items-center justify-center px-4 py-2.5 border border-amber-300 text-sm font-medium rounded-lg text-amber-900 bg-amber-50 hover:bg-amber-100 hover:border-amber-400 disabled:opacity-70 disabled:cursor-not-allowed transition-all shadow-sm"
-                  >
-                    {isRetriggering ? (
-                      <>
-                        <Loader2 className="animate-spin -ml-1 mr-2 h-4 w-4" />
-                        Refreshing environmental data...
-                      </>
-                    ) : (
-                      <>
-                        <RefreshCw className="-ml-1 mr-2 h-4 w-4" />
-                        Refresh environmental data (Soil, Waterbodies, Endangered, MS4)
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    onClick={handleApprove}
-                    disabled={
-                      !!conflictProject || isGenerating || isRetriggering || isSaving || isAnalyzing ||
-                      (!formData.plansUploaded && !formData.isIndustrial) || acreageHeld
-                    }
-                    className="w-full flex items-center justify-center px-4 py-2.5 border border-transparent text-sm font-medium rounded-lg text-white bg-brand-600 hover:bg-brand-700 focus:ring-4 focus:ring-brand-500/20 disabled:opacity-70 disabled:cursor-not-allowed transition-all shadow-md shadow-brand-600/20"
-                  >
-                    {isGenerating ? (
-                      <>
-                        <Loader2 className="animate-spin -ml-1 mr-2 h-4 w-4" />
-                        Processing...
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle className="-ml-1 mr-2 h-4 w-4" />
-                        {formData.isIndustrial
-                          ? "Confirm Manual Processing"
-                          : "Approve & Generate"}
-                      </>
-                    )}
-                  </button>
-                  {approveHint && (
-                    <p className="text-xs text-slate-600 leading-relaxed" role="status">
-                      {approveHint}
-                    </p>
-                  )}
-                  {acreageHeld && <button
-                    type="button"
-                    onClick={() => focusOrderSection("order-acreage")}
-                    className="min-h-11 w-full text-left text-sm font-semibold text-amber-900 underline underline-offset-4"
-                  >Confirm the acreage to approve</button>}
-                </>
-              )}
-
-              {(isApproved || isManual) && (
-                <>
-                  {!newVersion && <div
-                    className={cn(
-                      "flex items-center justify-center p-3 rounded-lg border font-medium text-sm",
-                      isManual
-                        ? "bg-orange-50 text-orange-700 border-orange-200"
-                        : "bg-green-50 text-green-700 border-green-200",
-                    )}
-                  >
-                    {isManual ? (
-                      <>
-                        <AlertTriangle className="h-4 w-4 mr-2" /> Manual
-                        Processing
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle className="h-4 w-4 mr-2" /> {isGenerated ? "Generated" : project.status === "Ready" ? "Ready" : "Approved"}
-                      </>
-                    )}
-                  </div>}
-
-                  <button
-                    onClick={handleRetrigger}
-                    disabled={isRetriggering || isSaving}
-                    className="w-full flex items-center justify-center px-4 py-2.5 border border-amber-300 text-sm font-medium rounded-lg text-amber-900 bg-amber-50 hover:bg-amber-100 hover:border-amber-400 disabled:opacity-70 disabled:cursor-not-allowed transition-all shadow-sm"
-                  >
-                    {isRetriggering ? (
-                      <>
-                        <Loader2 className="animate-spin -ml-1 mr-2 h-4 w-4" />
-                        Refreshing environmental data...
-                      </>
-                    ) : (
-                      <>
-                        <RefreshCw className="-ml-1 mr-2 h-4 w-4" />
-                        Refresh environmental data (Soil, Waterbodies, Endangered, MS4)
-                      </>
-                    )}
-                  </button>
-
-                  {isGenerated && (
-                    <details>
-                    <summary className="text-sm font-semibold cursor-pointer text-slate-700 py-2">More actions</summary>
-                    {!project.plansUploaded ? <p className="text-sm text-amber-800">Use “Reopen for review” and verify the plans before generating again.</p>
-                      : acreage.hold && <p className="text-sm text-amber-800">Use “Reopen for review” and confirm the acreage before generating again.</p>}
-                    <button
-                      onClick={handleGenerateAgain}
-                      disabled={isGenerating || isRetriggering || isSaving || !project.plansUploaded || !!acreage.hold || isAnalyzing}
-                      className="w-full flex items-center justify-center px-4 py-2.5 border border-transparent text-sm font-medium rounded-lg text-white bg-brand-600 hover:bg-brand-700 disabled:opacity-70 disabled:cursor-not-allowed transition-all shadow-sm"
-                    >
-                      {isGenerating ? "Starting generation..." : "Generate again"}
-                    </button>
-                    </details>
-                  )}
-                </>
-              )}
-            </div>
-
-          </section>
+          {!actionsFirst && actionsPanel}
 
           {project.invoiceTotal != null && String(project.invoiceTotal).trim() !== "" && (
             <p className="order-sheet flex items-center justify-between gap-3 p-4 text-sm">

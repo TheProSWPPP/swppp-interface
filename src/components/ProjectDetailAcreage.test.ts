@@ -70,3 +70,16 @@ it("names the other county next to the county field", () => {
   expect(render(p)).toContain("Check county (description says Hays)");
   expect(render({ ...p, projectDescription: "A site in Travis County." })).not.toContain("names a different county");
 });
+
+it("puts the checklist and the approve button first until the order is approved", () => {
+  const at = (html: string, id: string) => html.indexOf(`id="order-${id}"`);
+  const open = render({});
+  expect(at(open, "actions")).toBeLessThan(at(open, "documents"));
+  expect(open.split('id="order-actions"')[1].split("</section>")[0]).toContain("Before generation");
+  expect(open).toContain("This order needs 6 documents");
+  for (const status of ["Generated", "Ready", "Manual Processing"] as const) {
+    const html = render({ status });
+    expect(at(html, "documents")).toBeLessThan(at(html, "actions"));
+    expect(html.match(/aria-label="Document readiness"/g)).toHaveLength(1);
+  }
+});

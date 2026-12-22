@@ -18,7 +18,7 @@ export function inputChecks(p: Project, review: OrderEnvironmentReview) {
   const add = (label: string, target: string, required = false) => checks.push({ label, target, required });
   const stateHold = !p.isIndustrial && !!stateCheckHold(p);
   if (!p.isIndustrial) {
-    if (!p.plansUploaded) add("Verify civil plans", "order-actions", true);
+    if (!p.plansUploaded) add("Verify civil plans", "order-verify-plans", true);
     if (stateHold) add("Correct state and site address", "order-input-state", true);
   }
   if (!p.projectAddress?.trim()) add("Project address", "order-input-projectAddress");
