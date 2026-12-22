@@ -776,9 +776,10 @@ export default function ProjectDetail({
                 id="order-verify-plans"
                 type="checkbox"
                 checked={formData.plansUploaded || false}
-                disabled={isAnalyzing || isSaving || planSourcesChanged(baseline.current, formData)}
+                disabled={isAnalyzing || planSourcesChanged(baseline.current, formData)}
+                aria-disabled={isSaving}
                 onChange={(e) =>
-                  handleChange("plansUploaded", e.target.checked)
+                  !isSaving && handleChange("plansUploaded", e.target.checked)
                 }
                 className="h-4 w-4 text-brand-600 rounded border-slate-300 focus:ring-brand-500"
               />
