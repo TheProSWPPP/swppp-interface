@@ -53,7 +53,11 @@ function App() {
     setUser(getToken() ? getUser() : null);
     window.scrollTo({ top: 0, behavior: 'instant' });
   };
-  const go = (v: WorkspaceView) => { void navigate("#/" + v); };
+  const go = (v: WorkspaceView) => {
+    // Already in SDR: go to its first screen. SDR keeps its open screen in the address and listens for hash changes.
+    if (v === "sdr" && view === "sdr") { window.location.hash = "#/sdr"; return; }
+    void navigate("#/" + v);
+  };
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
 

@@ -25,7 +25,7 @@ it("offers two separate upload entry points before a job is selected", () => {
   expect(html).toContain("Review bids by contact");
   expect(html).not.toContain("Upload project list");
   expect(html).not.toContain("Upload bid sheet");
-  expect(html).not.toContain("Recorded import results");
+  expect(html).not.toContain("What happened to each row");
 });
 
 it("labels which button created a job", () => {
@@ -40,13 +40,13 @@ it("labels which button created a job", () => {
 
 it("offers recorded rows for a terminal card without a delete control", () => {
   const html = renderToStaticMarkup(createElement(ProgressRow, { job, onHistory: () => {} }));
-  expect(html).toContain("View recorded rows");
-  expect(html).not.toContain("Delete this job");
+  expect(html).toContain("See rows");
+  expect(html).not.toContain("Delete this import");
 });
 
 it("keeps a ready card focused on the existing approval path", () => {
   const html = renderToStaticMarkup(createElement(ProgressRow, { job: { ...job, status: "ready" }, onOpen: () => {}, onDelete: () => {} }));
-  expect(html).toContain("Ready for Pipedrive upload");
-  expect(html).toContain("Delete this job");
-  expect(html).not.toContain("View recorded rows");
+  expect(html).toContain("Ready for your review");
+  expect(html).toContain("Delete this import");
+  expect(html).not.toContain("See rows");
 });

@@ -17,6 +17,22 @@ export function isHeld(d:QueueDraft) {
 export function bulkEligible(d:QueueDraft) {
   return ['pending','approved','edited'].includes(d.status) && !d.enrollment_status;
 }
+// Open drafts in the order staff work them: what needs a yes or no, what the system stopped, what retries alone.
+export function queueGroups<T extends QueueDraft>(drafts:T[]) {
+  const ready:T[]=[],held:T[]=[],retrying:T[]=[];
+  for(const draft of drafts)(isHeld(draft)?held:bulkEligible(draft)?ready:retrying).push(draft);
+  return [
+    {id:'ready',title:'Ready to approve',note:'Open a draft, read it, then approve or reject it.',drafts:ready},
+    {id:'held',title:'Held for review',note:'The system stopped these before sending. Each one says what to check.',drafts:held},
+    {id:'retrying',title:'Retrying automatically',note:'Nothing to do. The system tries these again on its own.',drafts:retrying},
+  ].filter(group=>group.drafts.length>0);
+}
+export function draftStatusLabel(d:QueueDraft) {
+  if(isHeld(d))return 'held';
+  if(d.status==='sent')return 'in sequence';
+  if(d.status==='pending')return d.enrollment_status?'retrying':'to approve';
+  return d.status;
+}
 const reasons:Record<string,string> = {
   soft_address_review:'Verify the address or find another contact. Automatic retries have stopped.',
   shared_address_review:'Another draft uses this address. Check both leads and Apollo before contacting anyone.',

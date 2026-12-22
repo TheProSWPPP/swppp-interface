@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from "react";
+import { useWindowKeys } from "../sdr/useWindowKeys";
 import { X, Phone, Mail } from "lucide-react";
 import {
   getOperatorDetail,
@@ -92,14 +93,7 @@ export default function OperatorDrawer({ operatorKey, onClose, onChanged, pushTo
     }
   }, [operatorKey, loadDetail]);
 
-  // Escape key closes
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const box = useWindowKeys<HTMLDivElement>(onClose, Boolean(operatorKey));
 
   // Lock background scroll while drawer is open
   useEffect(() => {
@@ -114,7 +108,7 @@ export default function OperatorDrawer({ operatorKey, onClose, onChanged, pushTo
     setActing(true);
     try {
       await logOutreach(operatorKey, status, channel);
-      pushToast?.(`Marked ${status}`, "success");
+      pushToast?.(`Saved: ${status}.`, "success");
       onChanged();
       loadDetail();
     } catch (e) {
@@ -145,15 +139,15 @@ export default function OperatorDrawer({ operatorKey, onClose, onChanged, pushTo
       />
 
       {/* Panel */}
-      <div className="fixed inset-y-0 right-0 w-full max-w-md bg-white shadow-xl z-50 overflow-y-auto flex flex-col">
+      <div ref={box} role="dialog" aria-modal="true" aria-label="Permit company" tabIndex={-1} className="fixed inset-y-0 right-0 w-full max-w-md bg-white shadow-xl z-50 overflow-y-auto flex flex-col outline-none">
         {/* Close button */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 sticky top-0 bg-white z-10">
           <span className="font-semibold text-slate-800 truncate pr-4">
-            {op ? op.operator_name : "Loading…"}
+            {op ? op.operator_name : error ? "Could not open this company" : "Loading…"}
           </span>
           <button
             onClick={onClose}
-            className="shrink-0 p-1 rounded-lg hover:bg-slate-100 text-slate-400"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg hover:bg-slate-100 text-slate-500"
             aria-label="Close"
           >
             <X className="h-5 w-5" />
@@ -163,7 +157,7 @@ export default function OperatorDrawer({ operatorKey, onClose, onChanged, pushTo
         {/* Body */}
         <div className="flex-1 px-5 py-4 space-y-5">
           {loading && (
-            <p className="text-sm text-slate-400 text-center py-10">Loading operator detail…</p>
+            <p className="text-sm text-slate-400 text-center py-10">Loading…</p>
           )}
           {error && (
             <p className="text-sm text-red-600 bg-red-50 rounded-xl p-3">{error}</p>
@@ -175,17 +169,17 @@ export default function OperatorDrawer({ operatorKey, onClose, onChanged, pushTo
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <ComplianceBadge tier={complianceTier} />
-                  <span className="text-xs text-slate-500">{op.permit_count} permit(s)</span>
+                  <span className="text-xs text-slate-500">{op.permit_count} {Number(op.permit_count) === 1 ? "permit" : "permits"}</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {op.possible_customer && (
                     <span className="inline-block rounded-full bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-700">
-                      ★ Possible existing customer
+                      May already be a customer
                     </span>
                   )}
                   {op.possible_crm && (
                     <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
-                      ⚑ Possible CRM match
+                      May be in Pipedrive
                     </span>
                   )}
                 </div>
@@ -198,7 +192,7 @@ export default function OperatorDrawer({ operatorKey, onClose, onChanged, pushTo
                   <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm">
                     <a href={`tel:${phone.phone.replace(/[^\d+]/g, "")}`} className="font-semibold text-emerald-800">{phone.phone}</a>
                     <p className="mt-0.5 text-xs text-emerald-600">
-                      {phone.source === "gemini_grounded" ? "Web-sourced — verify before relying on it" : "Company main line"}
+                      {phone.source === "gemini_grounded" ? "Found on the web. Check it before you rely on it." : "Company main line"}
                     </p>
                   </div>
                 </div>
@@ -231,7 +225,7 @@ export default function OperatorDrawer({ operatorKey, onClose, onChanged, pushTo
                     </p>
                   ) : (
                     <p className="italic text-slate-400">
-                      No named contact — mail to operator at the site address
+                      No contact name. Mail goes to the company at the site address.
                     </p>
                   )}
                   {enrichment?.mailing_address && (
@@ -260,7 +254,7 @@ export default function OperatorDrawer({ operatorKey, onClose, onChanged, pushTo
                     </p>
                   )}
                   {!enrichment && (
-                    <p className="text-slate-400 italic text-xs">No enrichment data yet.</p>
+                    <p className="text-slate-400 italic text-xs">No address details yet.</p>
                   )}
                 </div>
               </div>
@@ -304,17 +298,17 @@ export default function OperatorDrawer({ operatorKey, onClose, onChanged, pushTo
                       <div className="flex flex-wrap gap-2 mt-1.5 text-xs">
                         {(flags.vioLast4Q ?? 0) > 0 && (
                           <span className="rounded bg-orange-50 px-2 py-0.5 text-orange-700 font-semibold">
-                            {flags.vioLast4Q} violation(s) last 4Q
+                            {flags.vioLast4Q} {flags.vioLast4Q === 1 ? "violation" : "violations"} in the last 4 quarters
                           </span>
                         )}
                         {(flags.sv ?? 0) > 0 && (
                           <span className="rounded bg-red-50 px-2 py-0.5 text-red-700 font-semibold">
-                            {flags.sv} SV
+                            {flags.sv} significant {flags.sv === 1 ? "violation" : "violations"}
                           </span>
                         )}
                         {(flags.insp ?? 0) > 0 && (
                           <span className="rounded bg-amber-50 px-2 py-0.5 text-amber-700 font-semibold">
-                            {flags.insp} inspection(s)
+                            {flags.insp} {flags.insp === 1 ? "inspection" : "inspections"}
                           </span>
                         )}
                       </div>
@@ -325,21 +319,21 @@ export default function OperatorDrawer({ operatorKey, onClose, onChanged, pushTo
 
               {/* ── Possible matches ── */}
               <div>
-                <SectionLabel>Possible Matches</SectionLabel>
+                <SectionLabel>Do we know them?</SectionLabel>
                 <div className="text-sm space-y-1">
                   {op.possible_customer ? (
                     <p className="rounded-xl bg-amber-50 px-3 py-1.5 text-amber-700 text-xs font-semibold">
-                      ★ Might already be a customer — double-check before skipping.
+                      May already be a customer. Check before you contact them.
                     </p>
                   ) : null}
                   {op.possible_crm ? (
                     <p className="rounded-xl bg-slate-100 px-3 py-1.5 text-slate-600 text-xs font-semibold">
-                      ⚑ Possible Pipedrive lead match — check if already in cold outreach before emailing.
+                      May be a Pipedrive lead. Check that they are not already getting our emails.
                     </p>
                   ) : null}
                   {!op.possible_customer && !op.possible_crm && (
                     <p className="text-slate-400 text-xs italic">
-                      No customer/CRM match found.
+                      No match with a customer or a Pipedrive lead.
                     </p>
                   )}
                 </div>
@@ -347,9 +341,9 @@ export default function OperatorDrawer({ operatorKey, onClose, onChanged, pushTo
 
               {/* ── Outreach history ── */}
               <div>
-                <SectionLabel>Outreach History</SectionLabel>
+                <SectionLabel>History</SectionLabel>
                 {outreach.length === 0 ? (
-                  <p className="text-xs italic text-slate-400">No outreach yet.</p>
+                  <p className="text-xs italic text-slate-400">Nobody has contacted them yet.</p>
                 ) : (
                   <div className="space-y-1">
                     {outreach.map((ev, i) => (
@@ -365,7 +359,7 @@ export default function OperatorDrawer({ operatorKey, onClose, onChanged, pushTo
                           • {new Date(ev.created_at).toLocaleDateString()}
                         </span>
                         {ev.note && (
-                          <span className="text-slate-500 italic">— {ev.note}</span>
+                          <span className="text-slate-500">{ev.note}</span>
                         )}
                       </div>
                     ))}
@@ -379,7 +373,7 @@ export default function OperatorDrawer({ operatorKey, onClose, onChanged, pushTo
         {/* ── Actions footer: mark how Derek reached them ── */}
         {detail && (
           <div className="sticky bottom-0 bg-white border-t border-slate-100 px-5 py-3">
-            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-400">Mark contacted</p>
+            <p className="mb-1.5 text-xs font-semibold text-slate-600">How did you contact them?</p>
             <div className="flex flex-wrap gap-2">
               <button onClick={() => markContacted("called", "phone")} disabled={acting}
                 className="flex flex-1 min-w-[90px] items-center justify-center gap-1 text-sm font-semibold px-3 py-2 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50">

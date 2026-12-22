@@ -17,12 +17,12 @@ import LeadImportHistory from "./LeadImportHistory";
 import { cn } from "../utils";
 
 const STATUS_LABEL: Record<LeadImportStatus, string> = {
-  uploaded: "Uploaded — queued",
-  cleaning: "Cleaning project names with AI",
-  ready: "Ready for Pipedrive upload",
-  uploading: "Uploading to Pipedrive",
+  uploaded: "Waiting to start",
+  cleaning: "Tidying project names",
+  ready: "Ready for your review",
+  uploading: "Sending to Pipedrive",
   done: "Done",
-  error: "Error",
+  error: "Stopped with a problem",
 };
 
 const STATUS_COLOR: Record<LeadImportStatus, string> = {
@@ -96,16 +96,16 @@ export function ProgressRow({ job, onDelete, onOpen, onHistory }: { job: LeadImp
               onClick={(e) => { e.stopPropagation(); onHistory(); }}
               className="min-h-11 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-500"
             >
-              View recorded rows
+              See rows
             </button>
           )}
           {onDelete && (
             <button
               onClick={(e) => { e.stopPropagation(); onDelete(); }}
-              className="p-1 text-slate-400 hover:text-red-600 transition"
-              title="Delete this job"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 text-xs font-medium text-slate-600 transition hover:bg-red-50 hover:text-red-700"
+              title="Delete this import"
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-4 w-4" aria-hidden="true" /> Delete
             </button>
           )}
         </div>
@@ -114,7 +114,7 @@ export function ProgressRow({ job, onDelete, onOpen, onHistory }: { job: LeadImp
         <div className="mt-3 space-y-2">
           <div>
             <div className="flex justify-between text-xs text-slate-600 mb-1">
-              <span>Cleaned</span>
+              <span>Names tidied</span>
               <span>{job.cleaned_rows} / {job.total_rows}</span>
             </div>
             <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -123,7 +123,7 @@ export function ProgressRow({ job, onDelete, onOpen, onHistory }: { job: LeadImp
           </div>
           <div>
             <div className="flex justify-between text-xs text-slate-600 mb-1">
-              <span>Uploaded to Pipedrive</span>
+              <span>Sent to Pipedrive</span>
               <span>{job.uploaded_rows} / {job.total_rows}</span>
             </div>
             <div className="h-1.5 bg-slate-100 rounded-full overflow-hidden">
@@ -147,6 +147,13 @@ const ACTIVE_JOB_KEY = "lead_import_active_job_id";
 export default function LeadUpload() {
   const [activeJob, setActiveJob] = useState<LeadImportJob | null>(null);
   const [selectedHistoryJob, setSelectedHistoryJob] = useState<LeadImportJob | null>(null);
+  const historyRef = useRef<HTMLDivElement | null>(null);
+  // The rows open above the list, so bring them into view instead of leaving the click unanswered.
+  useEffect(() => {
+    if (!selectedHistoryJob) return;
+    historyRef.current?.scrollIntoView({ block: "start" });
+    historyRef.current?.focus({ preventScroll: true });
+  }, [selectedHistoryJob]);
   const [recent, setRecent] = useState<LeadImportJob[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<LeadUploadKind | null>(null);
@@ -202,7 +209,7 @@ export default function LeadUpload() {
   const startUpload = useCallback(async (file: File, kind: LeadUploadKind) => {
     setError(null);
     if (!file.name.toLowerCase().endsWith(".csv")) {
-      setError("Only CSV files accepted");
+      setError("That file is not a CSV. In Excel, use Save As and pick CSV, then upload it again.");
       return;
     }
     setIsUploading(true);
@@ -231,7 +238,7 @@ export default function LeadUpload() {
   };
 
   const handleDelete = useCallback(async (jobId: string) => {
-    if (!confirm("Delete this import job? Cannot be undone.")) return;
+    if (!confirm("Delete this import? Its rows are removed and this cannot be undone. Leads already in Pipedrive stay there.")) return;
     try {
       await deleteJob(jobId);
       if (activeJob?.id === jobId) setActiveJob(null);
@@ -306,7 +313,7 @@ export default function LeadUpload() {
       </div>
 
       {error && (
-        <div className="mt-4 p-3 bg-red-50 border border-red-200 text-red-800 text-sm rounded">
+        <div role="alert" className="mt-4 p-3 bg-red-50 border border-red-200 text-red-800 text-sm rounded">
           {error}
         </div>
       )}
@@ -346,9 +353,8 @@ export default function LeadUpload() {
             <div className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
               <div className="font-semibold">Column names not recognised</div>
               <div className="mt-1">
-                The file went through untouched, so nothing was mangled, but the importer may not
-                find the columns it needs. Expected either the CMD layout or a bid invites sheet
-                with Company, Contact Name, Email and Platform columns.
+                The file was loaded as it is, but some columns may not be found. Use the monthly CMD
+                export, or a bid invites sheet with Company, Contact Name, Email and Platform columns.
               </div>
             </div>
           )}
@@ -369,9 +375,9 @@ export default function LeadUpload() {
       )}
 
       {selectedHistoryJob && (
-        <div className="mt-6">
+        <div ref={historyRef} tabIndex={-1} className="mt-6 scroll-mt-24 focus:outline-none">
           <div className="mb-2 flex justify-end">
-            <button type="button" onClick={() => setSelectedHistoryJob(null)} className="min-h-11 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-500">Close recorded rows</button>
+            <button type="button" onClick={() => setSelectedHistoryJob(null)} className="min-h-11 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-brand-500">Close rows</button>
           </div>
           <LeadImportHistory key={selectedHistoryJob.id} job={selectedHistoryJob} />
         </div>

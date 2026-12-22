@@ -1,3 +1,4 @@
+import { countyLabel } from "../lib/countyLabel";
 import { SectionLinks, SurveyPrint } from "./SurveyHeader";
 import CivilReview from "./CivilReview";
 import { useCivilStatus } from "./useCivilStatus";
@@ -1801,7 +1802,7 @@ export default function ProjectDetail({
                   if (!currentForm.current.county && suggestion.county) handleChange("county", suggestion.county);
                   if (!currentForm.current.city && suggestion.city) handleChange("city", suggestion.city);
                   setSuggestion(null);
-                }}>Use suggested location · {[suggestion.city, suggestion.county && suggestion.county + " County"].filter(Boolean).join(", ")}</button>
+                }}>Use suggested location · {[suggestion.city, countyLabel(suggestion.county, formData.state)].filter(Boolean).join(", ")}</button>
                 : <button type="button" className="font-semibold text-brand-700" onClick={suggestLocation}>Suggest missing city or county</button>}
                 <p role="status">{geoMessage}</p>
               </div>

@@ -37,7 +37,7 @@ export default function PermitsTab({ pushToast }: { pushToast?: (m: string, k?: 
   const enabledCount = mailboxes.filter((m) => m.permit_enabled).length;
 
   const btn = (v: PermitSub, label: string, icon: React.ReactNode) => (
-    <button onClick={() => setSub(v)}
+    <button onClick={() => setSub(v)} aria-pressed={sub === v}
       className={"flex items-center gap-1 text-sm font-semibold px-3 py-1.5 rounded-lg " +
         (sub === v ? "bg-white text-brand-700 shadow-sm" : "text-slate-500 hover:text-slate-700")}>
       {icon}{label}
@@ -55,19 +55,18 @@ export default function PermitsTab({ pushToast }: { pushToast?: (m: string, k?: 
       {settings && (
         <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
           <div>
-            <label className="flex items-center gap-2 cursor-pointer">
+            <label className="flex min-h-8 w-fit items-center gap-2 cursor-pointer max-lg:min-h-11">
               <input type="checkbox" checked={settings.active} onChange={toggleActive} />
               <span className="font-medium">Auto email outreach {settings.active ? "ON" : "OFF"}</span>
             </label>
             <p className="mt-1 text-xs text-slate-500">
-              On = automatically emails the renewal to companies that have an email, daily.
-              Each inbox sends up to its <b>permit cap</b> per day; if no cap is set it falls back to
-              20% of the inbox's daily limit. Permits and Pipedrive / SDR share the same inbox budget.
-              Obviously-wrong matches are skipped, not sent.
+              When this is on, companies with an email address get the renewal email automatically, every day.
+              Each inbox sends up to its <b>permit cap</b> a day, or 20% of its daily limit if no cap is set.
+              These count toward the same daily limit as the other outreach emails.
             </p>
           </div>
           <details className="border-t border-slate-200 pt-2">
-            <summary className="cursor-pointer text-slate-600">Sending inboxes ({enabledCount} on)</summary>
+            <summary className="w-fit cursor-pointer py-1 text-slate-600">Sending inboxes ({enabledCount} on)</summary>
             {mailboxes.map((m) => {
               // Mirror lib/permitAuto.js: an explicit permit_daily_cap wins, else the legacy 20% share.
               const share = (m.permit_daily_cap ?? 0) > 0
@@ -118,8 +117,8 @@ export default function PermitsTab({ pushToast }: { pushToast?: (m: string, k?: 
 
       <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1">
         {btn("leads", "Leads", <Building2 className="h-4 w-4" />)}
-        {btn("sent", "Sent Log", <History className="h-4 w-4" />)}
-        {btn("email", "Email Copy", <Mail className="h-4 w-4" />)}
+        {btn("sent", "Sent emails", <History className="h-4 w-4" />)}
+        {btn("email", "Email text", <Mail className="h-4 w-4" />)}
       </div>
       {sub === "leads" ? (
         <OperatorWorkspace pushToast={pushToast} />
