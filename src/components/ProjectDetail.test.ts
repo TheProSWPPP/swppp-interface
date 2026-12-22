@@ -119,10 +119,10 @@ describe("document link availability", () => {
     const { documents, rows } = sections(html);
     expect(rows).toHaveLength(knownTemplate.documents.length + 1);
     for (const row of rows) {
-      expect(row).toContain("File link unavailable");
+      expect(row).toContain("No file link recorded");
       expect(row).not.toMatch(/<a\b|href=|target=|role="link"|tabindex=|onclick=|cursor-pointer/);
       expect(row).not.toContain("lucide-external-link");
-      expect(row).not.toContain("Awaiting Approval");
+      expect(row).not.toContain("Created after approval");
     }
     expect(documents).not.toContain("View Template Doc");
     expect(jobOrderQuickLink(html)).toMatch(/^<div\b/);
@@ -138,15 +138,15 @@ describe("document link availability", () => {
       expect(rows).toHaveLength(knownTemplate.documents.length + 1);
       const job = rowFor(html, "Job Order PDF");
       expect(job).toMatch(/<a\b[^>]*href="https:\/\/example\.invalid\/job\.pdf\?token=a%2Bb#page=2"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
-      expect(job).not.toMatch(/File link unavailable|Generating\.\.\.|Awaiting Approval/);
+      expect(job).not.toMatch(/No file link recorded|Generating\.\.\.|Created after approval/);
       expect(job).toContain("lucide-external-link");
       expect(jobOrderQuickLink(html)).toMatch(/<a\b[^>]*href="https:\/\/example\.invalid\/job\.pdf\?token=a%2Bb#page=2"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
       for (const row of rows.filter((candidate) => !candidate.includes(">Job Order PDF"))) {
         expect(row).not.toMatch(/<a\b|href=|target=/);
         if (status === "Approved for Generation") {
-          expect(row).toContain(row.includes("(Automated)") ? "Approval recorded" : "Manual - Pending Automation");
+          expect(row).toContain(row.includes("(Automated)") ? "Approval recorded" : "Prepared by staff");
         } else {
-          expect(row).toContain("File link unavailable");
+          expect(row).toContain("No file link recorded");
         }
       }
     },
@@ -157,8 +157,8 @@ describe("document link availability", () => {
       const { rows } = sections(render({ status }));
       expect(rows).toHaveLength(knownTemplate.documents.length + 1);
       for (const row of rows) {
-        expect(row).toContain("File link unavailable");
-        expect(row).not.toMatch(/<a\b|Generating\.\.\.|Awaiting Approval/);
+        expect(row).toContain("No file link recorded");
+        expect(row).not.toMatch(/<a\b|Generating\.\.\.|Created after approval/);
       }
     },
   );
@@ -168,8 +168,8 @@ describe("document link availability", () => {
       const { rows, documents } = sections(render({ status }));
       expect(rows).toHaveLength(knownTemplate.documents.length + 1);
       expect(documents).not.toMatch(/<a\b|href=|View Template Doc/);
-      expect(rowFor(render({ status }), "Job Order PDF")).toContain("Awaiting Approval");
-      expect(rowFor(render({ status }), "SWPPP")).toContain("Manual - Pending Automation");
+      expect(rowFor(render({ status }), "Job Order PDF")).toContain("Created after approval");
+      expect(rowFor(render({ status }), "SWPPP")).toContain("Prepared by staff");
     },
   );
 
@@ -221,7 +221,7 @@ describe("OPS document output evidence", () => {
     expect(html).toContain("MS4 source needs staff review");
     expect(html).toContain("Generate again");
     expect(html).toContain("Reopen for review");
-    expect(html).not.toContain("Awaiting Approval");
+    expect(html).not.toContain("Created after approval");
     expect(html).not.toContain("Approve &amp; Generate");
     expect(html).not.toContain("Re-trigger Generation");
     expect(html).not.toContain("Approval recorded. Check the files in Documents.");
@@ -238,14 +238,14 @@ describe("OPS document output evidence", () => {
       expect(html).toContain("Check output receipts");
       expect(buttonFor(html, "Approve &amp; Generate")).not.toContain('disabled=""');
       expect(html).toContain("Refresh environmental data");
-      expect(html).not.toContain("Awaiting Approval");
+      expect(html).not.toContain("Created after approval");
     },
   );
 
   it("does not treat Ready and a project folder as proof of generated files", () => {
     const html = sections(render({ folderLink: "https://example.invalid/project-folder" })).documents;
     expect(html).toContain("0 of 4 file links recorded");
-    expect(html).toContain("Output unverified");
+    expect(html).toContain("No file link recorded");
     expect(html).toContain("Project status and folder links do not confirm document contents or customer delivery.");
     expect(html).toMatch(/<a\b[^>]*href="https:\/\/example\.invalid\/project-folder"[^>]*>Check project folder/);
     expect(html).not.toContain("Generated successfully");
@@ -260,7 +260,7 @@ describe("OPS document output evidence", () => {
 
   it("does not imply an approved project is currently generating files", () => {
     const html = sections(render({ status: "Approved for Generation" })).documents;
-    expect(html).toContain("Output unverified");
+    expect(html).toContain("No file link recorded");
     expect(html).not.toContain("Generating...");
     expect(html).toContain("Approval recorded");
   });
@@ -275,7 +275,7 @@ describe("OPS document output evidence", () => {
 
 describe('generation result visibility',()=>{
  const generation={schemaVersion:1 as const,runId:'run-fixture',contextDigest:'a'.repeat(64),approvedAt:'2026-10-13T10:00:00Z',events:[],outputs:{swppp:{documentKey:'swppp',outcome:'produced' as const,provider:'dropbox',fileId:'id:fixture',path:'/Fixture/swppp.pdf',url:'https://www.dropbox.com/scl/fi/abc/swppp.pdf?dl=1'}}};
- it('does not label a receipt-backed file as pending automation',()=>{const html=rowFor(render({generation,generationState:'current'}),'SWPPP');expect(html).toContain('Provider file recorded');expect(html).not.toContain('Manual - Pending Automation');});
+ it('does not label a receipt-backed file as pending automation',()=>{const html=rowFor(render({generation,generationState:'current'}),'SWPPP');expect(html).toContain('Provider file recorded');expect(html).not.toContain('Prepared by staff');});
  it('shows failed output without an approval-only badge',()=>{const html=rowFor(render({status:'Approved for Generation',generation:{...generation,outputs:{job_order:{documentKey:'job_order',outcome:'failed',reasonCode:'write',reason:'File output failed'}}},generationState:'current'}),'Job Order PDF');expect(html).toContain('File output failed');expect(html).not.toContain('Approval recorded');});
  it('shows current individual SWPPP output without claiming delivery or all documents generated',()=>{const html=render({generation,generationState:'current'});expect(html).toContain('Provider file recorded');expect(html).toContain('https://www.dropbox.com/scl/fi/abc/swppp.pdf?dl=1');expect(html).not.toContain('Delivered to customer');});
  it('keeps stale results historical and marks review reasons',()=>{expect(render({generation,generationState:'stale'})).toContain('Earlier inputs');const html=render({generation:{...generation,outputs:{swppp:{documentKey:'swppp',outcome:'review_required',reasonCode:'template',reason:'Template needs review'}}},generationState:'current'});expect(html).toContain('Template needs review');});

@@ -270,8 +270,8 @@ export default function ProjectList(props: ProjectListProps) {
         )}
         {statusFilter === "daily" && (
           <p className="queue-hint">
-            Pending reviews from the last {DAILY_REVIEW_DAYS} days, orders without documents from the last{" "}
-            {DAILY_UNFINISHED_DAYS} days, undated requests and active work. See{" "}
+            Pending reviews from the last {DAILY_REVIEW_DAYS} days, or the last {DAILY_UNFINISHED_DAYS} if they have no
+            documents yet, plus undated requests and active work. See{" "}
             <button type="button" onClick={() => changeFilter("older")}>
               Older review ({counts.older})
             </button>
@@ -280,8 +280,8 @@ export default function ProjectList(props: ProjectListProps) {
         )}
         {statusFilter === "older" && (
           <p className="queue-hint">
-            Pending reviews received at least {DAILY_REVIEW_DAYS} days ago ({DAILY_UNFINISHED_DAYS} without documents) and legacy approvals over 30 days
-            past due.{" "}
+            Pending reviews received {DAILY_REVIEW_DAYS} or more days ago, or {DAILY_UNFINISHED_DAYS} or more if they have no
+            documents yet, plus old approvals over 30 days past due.{" "}
             <button type="button" onClick={() => changeFilter("historical")}>
               Past approvals only ({counts.historical})
             </button>

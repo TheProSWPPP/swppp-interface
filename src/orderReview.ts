@@ -175,7 +175,6 @@ export function approveDisabledReason(state: {
   newVersion: boolean;
   plansUploaded?: boolean;
   isIndustrial?: boolean;
-  acreageHold?: string;
   verificationResetFields?: string[];
 }): string | null {
   if (state.isGenerating) return 'Submitting approval...';
@@ -188,7 +187,6 @@ export function approveDisabledReason(state: {
     }
     return 'Check the civil plans verification box above (or mark Industrial) to enable approval.';
   }
-  if (state.acreageHold && !state.isIndustrial) return state.acreageHold;
   return null;
 }
 
