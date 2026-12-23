@@ -13,6 +13,7 @@ import {fetchPublishedWordpressPosts} from './lib/wpPublishedInventory.js';
 import {stripGenerationMetadata,projectGenerationView,updateProject,mergeProjectPatch,mergePlanAnalysis,withPlanAnalysis,recordGenerationDispatchFailure,registerGenerationResultRoute,callbackSecretValid} from './lib/projectGenerationResults.js';
 import { projectListSummary } from './lib/projectListView.js';
 import { createDropboxBridgeClient, registerProjectDocumentRoutes, folderIdentitySchema, rememberGeneratedFolder } from './lib/projectDocuments.js';
+import { registerSwpppDraftRoutes, swpppTemplateSchema } from './lib/swpppDraftRoutes.js';
 import {createApprovalObservationRecorder} from './lib/sdrApprovalObservations.js';
 import {registerApprovalObservationHealth} from './lib/sdrApprovalObservationHealth.js';
 import {registerSdrPreparationEvidenceRoutes} from './lib/sdrPreparationEvidenceRoutes.js';
@@ -628,6 +629,7 @@ async function initDB() {
     `);
     console.log("Table 'projects' verified/created.");
     await pool.query(folderIdentitySchema);
+    await pool.query(swpppTemplateSchema);
 
     await pool.query(`
       CREATE TABLE IF NOT EXISTS ai_content (
@@ -5633,6 +5635,7 @@ registerProjectDocumentRoutes(app, {
   bridgeClient: dropboxBridgeClient,
   updateProject,
 });
+registerSwpppDraftRoutes(app, { pool: process.env.DATABASE_URL ? pool : null });
 app.put("/api/projects/:id", async (req, res) => {
   const { id } = req.params;
   if (!process.env.DATABASE_URL) {
