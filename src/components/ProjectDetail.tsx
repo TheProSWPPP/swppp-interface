@@ -4,6 +4,7 @@ import CivilReview from "./CivilReview";
 import { useCivilStatus } from "./useCivilStatus";
 import ProjectMap from "./ProjectMap";
 import { sitePoint } from "../siteMap";
+import { countyFollowsSite } from "../lib/countyFollowsSite";
 import OrderReadiness from "./OrderReadiness";
 import { documentValue } from "../../lib/documentValues.js";
 import type { LeaveOrder } from "../orderNavigation";
@@ -161,12 +162,16 @@ export default function ProjectDetail({
   const [isLeaving, setIsLeaving] = useState(false);
   currentForm.current = formData;
 
-  const onUpdate = async (submitted: Project, provenance?: LookupProvenance) => {
+  const [countyRemoved, setCountyRemoved] = useState("");
+  const coordinatePair = useRef<HTMLDivElement>(null);
+
+  const onUpdate = async (requested: Project, provenance?: LookupProvenance) => {
     if (conflictProject) return false;
     if (saving.current) {
       setSaveError("A save is still in progress. Wait for it to finish, then try this action again.");
       return false;
     }
+    const submitted = provenance?.countyFound ? requested : countyFollowsSite(baseline.current, requested);
     const {patch, expected} = changedProjectFields(baseline.current, submitted, provenance);
     if (Object.keys(patch).length === 1) return true;
     const savedFields = newVersion ? ['id', ...['latitude', 'longitude', 'county', 'soilData', 'waterway', 'endangeredSpecies', 'ms4Operator'].filter(field => Object.hasOwn(patch, field))] : [];
@@ -192,6 +197,8 @@ export default function ProjectDetail({
       setConflictProject(null);
       setConflictFields([]);
       setSaveError("");
+      if (requested.county && !submitted.county) setCountyRemoved(requested.county);
+      else if (submitted.county) setCountyRemoved("");
       if (newVersion) setSavedEnvironmental(Object.fromEntries(savedFields.map(field => [field, authoritative[field as keyof Project]])));
       setSavedToast(true);
       setTimeout(() => setSavedToast(false), 2000);
@@ -335,7 +342,11 @@ export default function ProjectDetail({
 
   useEffect(() => {
     if (isApproved || isSaving || saveError) return;
-    const timer = setTimeout(() => { void currentSave.current(currentForm.current); }, 1000);
+    const timer = setTimeout(() => {
+      // Coordinates save when staff leave the two boxes. A half-typed one is a different place.
+      if (coordinatePair.current?.contains(document.activeElement)) return;
+      void currentSave.current(currentForm.current);
+    }, 1000);
     return () => clearTimeout(timer);
   }, [formData, isApproved, isSaving, saveError]);
 
@@ -1797,7 +1808,7 @@ export default function ProjectDetail({
           project={project} review={review} reviewUrl={civil.url}
           location={<>
             {!isApproved && sitePoint(formData.latitude,formData.longitude) && (!formData.city || !formData.county) && (
-              <div className="mb-4 text-sm text-slate-600">
+              <div className="mb-4 px-[17px] text-sm text-slate-600">
                 {suggestion ? <button className="font-semibold text-brand-700" onClick={() => {
                   if (!currentForm.current.county && suggestion.county) handleChange("county", suggestion.county);
                   if (!currentForm.current.city && suggestion.city) handleChange("city", suggestion.city);
@@ -1820,7 +1831,12 @@ export default function ProjectDetail({
                   </label>
                   <OrderMapLink latitude={formData.latitude} longitude={formData.longitude} />
                 </div>
-                <div className="order-coordinate-pair flex gap-2">
+                <div ref={coordinatePair} className="order-coordinate-pair flex gap-2"
+                  onBlur={(e) => {
+                    // Switching windows keeps the box active: staff may be copying the other number.
+                    const pair = e.currentTarget;
+                    if (!pair.contains(e.relatedTarget) && !pair.contains(document.activeElement)) saveOnBlur();
+                  }}>
                   {newVersion && <label htmlFor="order-input-latitude">Latitude</label>}
                   <OrderFieldControl
                     id="order-input-latitude"
@@ -1828,10 +1844,9 @@ export default function ProjectDetail({
                     type="text"
                     value={formData.latitude || ""}
                     onChange={(e) => handleChange("latitude", e.target.value)}
-                    onBlur={saveOnBlur}
                     className="flex-1 text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
                     placeholder="Lat"
-                    disabled={isApproved}
+                    disabled={isApproved || isRetriggering}
                   />
                   {newVersion && <label htmlFor="order-input-longitude">Longitude</label>}
                   <OrderFieldControl
@@ -1840,10 +1855,9 @@ export default function ProjectDetail({
                     type="text"
                     value={formData.longitude || ""}
                     onChange={(e) => handleChange("longitude", e.target.value)}
-                    onBlur={saveOnBlur}
                     className="flex-1 text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
                     placeholder="Long"
-                    disabled={isApproved}
+                    disabled={isApproved || isRetriggering}
                   />
                 </div>
                   {environmentalSaveHint("latitude") || environmentalSaveHint("longitude")}
@@ -1879,6 +1893,7 @@ export default function ProjectDetail({
                   disabled={isApproved}
                 />
                   {environmentalSaveHint("county")}
+                  {!formData.county && countyRemoved && <p role="status" className="text-sm text-amber-800">The coordinates changed, so {countyLabel(countyRemoved, formData.state)} was removed. Press "Suggest missing city or county", or type the right one.</p>}
                   {otherCounty && <p className="text-sm text-amber-800">The project description names a different county: {otherCounty}. Correct the one that is wrong. The documents use the county in this field.</p>}
               </div>
 
