@@ -3,8 +3,8 @@ import { SectionLinks, SurveyPrint } from "./SurveyHeader";
 import CivilReview from "./CivilReview";
 import { useCivilStatus } from "./useCivilStatus";
 import ProjectMap from "./ProjectMap";
-import { sitePoint, type SitePoint } from "../siteMap";
-import { siteMoved } from "../lib/siteMoved";
+import { sitePoint } from "../siteMap";
+import { countyFollowsSite } from "../lib/countyFollowsSite";
 import OrderReadiness from "./OrderReadiness";
 import { documentValue } from "../../lib/documentValues.js";
 import type { LeaveOrder } from "../orderNavigation";
@@ -162,12 +162,16 @@ export default function ProjectDetail({
   const [isLeaving, setIsLeaving] = useState(false);
   currentForm.current = formData;
 
-  const onUpdate = async (submitted: Project, provenance?: LookupProvenance) => {
+  const [countyRemoved, setCountyRemoved] = useState("");
+  const coordinatePair = useRef<HTMLDivElement>(null);
+
+  const onUpdate = async (requested: Project, provenance?: LookupProvenance) => {
     if (conflictProject) return false;
     if (saving.current) {
       setSaveError("A save is still in progress. Wait for it to finish, then try this action again.");
       return false;
     }
+    const submitted = provenance?.countyFound ? requested : countyFollowsSite(baseline.current, requested);
     const {patch, expected} = changedProjectFields(baseline.current, submitted, provenance);
     if (Object.keys(patch).length === 1) return true;
     const savedFields = newVersion ? ['id', ...['latitude', 'longitude', 'county', 'soilData', 'waterway', 'endangeredSpecies', 'ms4Operator'].filter(field => Object.hasOwn(patch, field))] : [];
@@ -193,6 +197,8 @@ export default function ProjectDetail({
       setConflictProject(null);
       setConflictFields([]);
       setSaveError("");
+      if (requested.county && !submitted.county) setCountyRemoved(requested.county);
+      else if (submitted.county) setCountyRemoved("");
       if (newVersion) setSavedEnvironmental(Object.fromEntries(savedFields.map(field => [field, authoritative[field as keyof Project]])));
       setSavedToast(true);
       setTimeout(() => setSavedToast(false), 2000);
@@ -248,24 +254,6 @@ export default function ProjectDetail({
     // After a failure, keep the alert in place until the requested action runs.
     // Retrying on blur could move Back or Retry out from under the pointer.
     if (!saving.current && !saveError) void onUpdate(currentForm.current);
-  };
-
-  // The county belongs to the coordinates it was looked up for. Blank is safe: generation looks it up again.
-  const siteBefore = useRef<{ id: string; point: SitePoint } | null>(null);
-  const [countyRemoved, setCountyRemoved] = useState<{ id: string; name: string } | null>(null);
-  const startSiteEdit = () => {
-    const point = sitePoint(currentForm.current.latitude, currentForm.current.longitude);
-    if (point) siteBefore.current = { id: project.id, point };
-  };
-  const finishSiteEdit = () => {
-    const { latitude, longitude, county, countyFips } = currentForm.current;
-    const point = sitePoint(latitude, longitude);
-    const before = siteBefore.current;
-    if (!point || before?.id !== project.id || !siteMoved(before.point, point) || (!county && !countyFips)) return saveOnBlur();
-    siteBefore.current = { id: project.id, point };
-    if (county) setCountyRemoved({ id: project.id, name: county });
-    handleChange("county", "");
-    handleChange("countyFips", "");
   };
 
   const currentSave = useRef(onUpdate);
@@ -354,7 +342,11 @@ export default function ProjectDetail({
 
   useEffect(() => {
     if (isApproved || isSaving || saveError) return;
-    const timer = setTimeout(() => { void currentSave.current(currentForm.current); }, 1000);
+    const timer = setTimeout(() => {
+      // Coordinates save when staff leave the two boxes. A half-typed one is a different place.
+      if (document.hasFocus() && coordinatePair.current?.contains(document.activeElement)) return;
+      void currentSave.current(currentForm.current);
+    }, 1000);
     return () => clearTimeout(timer);
   }, [formData, isApproved, isSaving, saveError]);
 
@@ -1839,7 +1831,8 @@ export default function ProjectDetail({
                   </label>
                   <OrderMapLink latitude={formData.latitude} longitude={formData.longitude} />
                 </div>
-                <div className="order-coordinate-pair flex gap-2">
+                <div ref={coordinatePair} className="order-coordinate-pair flex gap-2"
+                  onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) saveOnBlur(); }}>
                   {newVersion && <label htmlFor="order-input-latitude">Latitude</label>}
                   <OrderFieldControl
                     id="order-input-latitude"
@@ -1847,8 +1840,6 @@ export default function ProjectDetail({
                     type="text"
                     value={formData.latitude || ""}
                     onChange={(e) => handleChange("latitude", e.target.value)}
-                    onFocus={startSiteEdit}
-                    onBlur={finishSiteEdit}
                     className="flex-1 text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
                     placeholder="Lat"
                     disabled={isApproved}
@@ -1860,8 +1851,6 @@ export default function ProjectDetail({
                     type="text"
                     value={formData.longitude || ""}
                     onChange={(e) => handleChange("longitude", e.target.value)}
-                    onFocus={startSiteEdit}
-                    onBlur={finishSiteEdit}
                     className="flex-1 text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
                     placeholder="Long"
                     disabled={isApproved}
@@ -1900,7 +1889,7 @@ export default function ProjectDetail({
                   disabled={isApproved}
                 />
                   {environmentalSaveHint("county")}
-                  {!formData.county && countyRemoved?.id === project.id && <p role="status" className="text-sm text-amber-800">The site moved, so {countyLabel(countyRemoved.name, formData.state)} was removed. Press "Suggest missing city or county", or type the right one.</p>}
+                  {!formData.county && countyRemoved && <p role="status" className="text-sm text-amber-800">The coordinates changed, so {countyLabel(countyRemoved, formData.state)} was removed. Press "Suggest missing city or county", or type the right one.</p>}
                   {otherCounty && <p className="text-sm text-amber-800">The project description names a different county: {otherCounty}. Correct the one that is wrong. The documents use the county in this field.</p>}
               </div>
 

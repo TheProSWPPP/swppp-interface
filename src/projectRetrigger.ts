@@ -6,6 +6,7 @@ export interface LookupMetadata {
 }
 export interface LookupProvenance {
   metadata: LookupMetadata;
+  countyFound?: boolean;
   expected: { environmentLookupStatus: unknown; environmentLookupNotes: unknown };
 }
 export interface RetriggerResult {
@@ -106,6 +107,9 @@ export function prepareRetriggerSave(base: Project, requested: Project, current:
       if ((key === 'overall' || Object.hasOwn(result.metadata.environmentLookupStatus,key)) && !Object.hasOwn(result.metadata.environmentLookupNotes,key)) delete metadata.environmentLookupNotes[key];
     }
   }
+  // A county name and its code only count as one lookup result.
+  const countyFound = !!result.updates.county && !!result.updates.countyFips;
+  if (!countyFound && metadata.environmentLookupStatus.county === 'complete') metadata.environmentLookupStatus.county = 'review-required';
   const submitted = { ...current };
   const staleInputs = lookupSourceFields.some(key => current[key] !== requested[key]);
   const keepGenerationInputs = ['Generated', 'Ready', 'Complete'].includes(current.status);
@@ -115,6 +119,7 @@ export function prepareRetriggerSave(base: Project, requested: Project, current:
     metadata.environmentLookupNotes.overall = 'Project inputs changed during lookup; staff should re-run the lookup or verify the earlier results.';
   } else if (!keepGenerationInputs) {
     for (const field of fields) {
+      if (!countyFound && fieldStatus[field] === 'county') continue;
       if (Object.hasOwn(result.updates, field) && current[field] === requested[field]) {
         (submitted as unknown as Record<string, unknown>)[field] = result.updates[field];
       }
@@ -125,7 +130,7 @@ export function prepareRetriggerSave(base: Project, requested: Project, current:
     metadata.environmentLookupNotes.overall = ['Environmental refresh found newer values; generation inputs and PDFs were kept. Reopen for review to apply lookup values.', metadata.environmentLookupNotes.overall].filter(Boolean).join(' ').slice(0, 300);
   }
   if (current.status === requested.status && ['New', 'Approved for Generation', 'Manual Processing', 'Processing', ''].includes(current.status)) submitted.status = 'Pending Review';
-  return { submitted, provenance: { metadata, expected: {
+  return { submitted, provenance: { metadata, countyFound: countyFound && !staleInputs && !keepGenerationInputs, expected: {
     environmentLookupStatus: base.environmentLookupStatus ?? null,
     environmentLookupNotes: base.environmentLookupNotes ?? null,
   } } satisfies LookupProvenance, keptGenerationInputs, needsReview: result.needsReview || staleInputs || keptGenerationInputs || Object.values(metadata.environmentLookupStatus).some(outcome => ['failed','review-required','inferred','no-operator-found'].includes(outcome)) };
