@@ -21,7 +21,7 @@ import "./order-workspace.css";
 import { orderFiles } from "../orderFiles";
 import { preparationNote } from "../orderReadiness";
 import { isIntakeOrder } from "../../lib/orderIntake.js";
-import { acreageCheck, acreageReview, describedCounty, scanFields } from "../../lib/orderChecks.js";
+import { acreageCheck, acreageReview, canDraftSwppp, describedCounty, scanFields } from "../../lib/orderChecks.js";
 import {changedProjectFields,reconcileProjectSave,preserveDirtyBaseline,mergeConflictResolution,type ProjectSaver} from '../projectPersistence';
 import { useState, useEffect, useRef } from "react";
 import type { Project } from "../data";
@@ -1639,7 +1639,7 @@ export default function ProjectDetail({
                 })}
               </details>}
             </div>
-            {project.state === "Texas" && !project.isIndustrial && folderState !== "loading" && !folderKeys.has("swppp") &&
+            {canDraftSwppp(project) && folderState !== "loading" && !folderKeys.has("swppp") &&
               <SwpppDraft key={project.id} projectId={project.id} unsaved={hasUnsavedChanges} />}
             <div className="space-y-2">
               {documentTargets.map((doc) => {
