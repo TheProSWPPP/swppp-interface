@@ -107,8 +107,9 @@ export function prepareRetriggerSave(base: Project, requested: Project, current:
       if ((key === 'overall' || Object.hasOwn(result.metadata.environmentLookupStatus,key)) && !Object.hasOwn(result.metadata.environmentLookupNotes,key)) delete metadata.environmentLookupNotes[key];
     }
   }
-  // A county name and its code only count as one lookup result.
-  const countyFound = !!result.updates.county && !!result.updates.countyFips;
+  // A county name and its code count only together, and only with the coordinates they were looked up for.
+  const { county, countyFips, latitude, longitude } = result.updates;
+  const countyFound = !!(county && countyFips && latitude && longitude);
   if (!countyFound && metadata.environmentLookupStatus.county === 'complete') metadata.environmentLookupStatus.county = 'review-required';
   const submitted = { ...current };
   const staleInputs = lookupSourceFields.some(key => current[key] !== requested[key]);

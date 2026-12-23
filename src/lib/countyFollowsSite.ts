@@ -9,9 +9,17 @@ export function siteMoved([lat,lon]:SitePoint,[nextLat,nextLon]:SitePoint){
   return Math.hypot(north,east)>0.7;
 }
 
+// Documents read plain signed numbers, so 33° N and 97° W are saved as 33 and -97.
+function plainCoordinates(order:Project):Project{
+  const site=sitePoint(order.latitude,order.longitude);
+  if(!site||!/[^\d.+-]/.test(`${order.latitude}${order.longitude}`))return order;
+  return {...order,latitude:String(site[0]),longitude:String(site[1])};
+}
+
 // The saved county and its code belong to the saved coordinates, and the code belongs to that county.
 // Blank is safe: the order asks for the county, and document generation looks it up from the coordinates.
-export function countyFollowsSite(saved:Project,next:Project):Project{
+export function countyFollowsSite(saved:Project,edited:Project):Project{
+  const next=plainCoordinates(edited);
   if(!sameCounty(saved.county,next.county)){
     return next.countyFips&&next.countyFips===saved.countyFips?{...next,countyFips:''}:next;
   }

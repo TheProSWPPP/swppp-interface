@@ -33,6 +33,10 @@ describe('countyFollowsSite',()=>{
   const blank={...saved,latitude:'',longitude:''};
   expect(pair(countyFollowsSite(blank,saved))).toEqual(['Travis','48453']);
  });
+ it('saves directional coordinates as plain numbers for the documents',()=>{
+  expect(countyFollowsSite(saved,{...saved,latitude:'33° N',longitude:'97° W'})).toEqual({...saved,latitude:'33',county:'',countyFips:''});
+  expect(countyFollowsSite(saved,{...saved,latitude:'32.001 N'})).toEqual({...saved,latitude:'32.001'});
+ });
  it('keeps a county staff give the new site, without the old code',()=>{
   expect(pair(countyFollowsSite(saved,{...saved,latitude:'33',county:'Wise'}))).toEqual(['Wise','']);
  });
@@ -66,5 +70,10 @@ describe('environmental refresh',()=>{
   expect(near.provenance.metadata.environmentLookupStatus.county).toBe('review-required');
   expect(pair(refresh({countyFips:'48497',...moved}).order)).toEqual(['','']);
   expect(pair(refresh({county:'Wise',...moved}).order)).toEqual(['','']);
+ });
+ it('ignores a county that came without its coordinates',()=>{
+  const {order,provenance}=refresh({county:'Wise County',countyFips:'48497'});
+  expect(order).toEqual({...saved,soilData:'Clay'});
+  expect(provenance.metadata.environmentLookupStatus.county).toBe('review-required');
  });
 });

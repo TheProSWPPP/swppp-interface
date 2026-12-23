@@ -344,7 +344,7 @@ export default function ProjectDetail({
     if (isApproved || isSaving || saveError) return;
     const timer = setTimeout(() => {
       // Coordinates save when staff leave the two boxes. A half-typed one is a different place.
-      if (document.hasFocus() && coordinatePair.current?.contains(document.activeElement)) return;
+      if (coordinatePair.current?.contains(document.activeElement)) return;
       void currentSave.current(currentForm.current);
     }, 1000);
     return () => clearTimeout(timer);
@@ -1832,7 +1832,11 @@ export default function ProjectDetail({
                   <OrderMapLink latitude={formData.latitude} longitude={formData.longitude} />
                 </div>
                 <div ref={coordinatePair} className="order-coordinate-pair flex gap-2"
-                  onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) saveOnBlur(); }}>
+                  onBlur={(e) => {
+                    // Switching windows keeps the box active: staff may be copying the other number.
+                    const pair = e.currentTarget;
+                    if (!pair.contains(e.relatedTarget) && !pair.contains(document.activeElement)) saveOnBlur();
+                  }}>
                   {newVersion && <label htmlFor="order-input-latitude">Latitude</label>}
                   <OrderFieldControl
                     id="order-input-latitude"
@@ -1842,7 +1846,7 @@ export default function ProjectDetail({
                     onChange={(e) => handleChange("latitude", e.target.value)}
                     className="flex-1 text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
                     placeholder="Lat"
-                    disabled={isApproved}
+                    disabled={isApproved || isRetriggering}
                   />
                   {newVersion && <label htmlFor="order-input-longitude">Longitude</label>}
                   <OrderFieldControl
@@ -1853,7 +1857,7 @@ export default function ProjectDetail({
                     onChange={(e) => handleChange("longitude", e.target.value)}
                     className="flex-1 text-sm border-slate-200 rounded-lg px-3 py-2 shadow-sm focus:border-brand-500 focus:ring-brand-500 transition-all"
                     placeholder="Long"
-                    disabled={isApproved}
+                    disabled={isApproved || isRetriggering}
                   />
                 </div>
                   {environmentalSaveHint("latitude") || environmentalSaveHint("longitude")}
