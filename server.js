@@ -106,6 +106,8 @@ import { runBidInviteSequence, bidInviteConfig, liveRefusal as bidInviteLiveRefu
 import { registerLinkedinExitHook } from "./lib/linkedinExitHook.js";
 import { runQuietConversationClock, createGeminiQuietDrafter } from "./lib/quietConversationClock.js";
 import {runInternalReplyReminders,createInternalReminderNotifier} from './lib/sdrInternalReplyReminders.js';
+import {registerSdrCustomerManualRoutes} from './lib/sdrCustomerManualRoutes.js';
+import {createCustomerManualNotifier,runPostImportCustomerDigest} from './lib/sdrCustomerManualDigest.js';
 import {createInternalReminderClient} from './lib/sdrInternalReplyReminderClient.js';
 import { readFollowupOutcomes } from "./lib/followupOutcomeReadout.js";
 import * as gmailInbox from "./lib/gmailInbox.js";
@@ -1041,6 +1043,28 @@ async function initDB() {
     await pool.query(`ALTER TABLE sdr_lead_state ADD COLUMN IF NOT EXISTS lead_origin TEXT`);
     await pool.query(`ALTER TABLE sdr_lead_state ADD COLUMN IF NOT EXISTS resolved_email TEXT`);
     await pool.query(`ALTER TABLE sdr_lead_state ADD COLUMN IF NOT EXISTS email_flag TEXT`);
+    await pool.query(`ALTER TABLE sdr_lead_state ADD COLUMN IF NOT EXISTS is_customer BOOLEAN NOT NULL DEFAULT FALSE`);
+    await pool.query(`ALTER TABLE sdr_lead_state ADD COLUMN IF NOT EXISTS customer_matched_on TEXT`);
+    await pool.query(`ALTER TABLE sdr_lead_state ADD COLUMN IF NOT EXISTS customer_org_name TEXT`);
+    await pool.query(`ALTER TABLE sdr_lead_state ADD COLUMN IF NOT EXISTS customer_checked_at TIMESTAMPTZ`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_sdr_lead_state_customer_clear ON sdr_lead_state(lead_score DESC NULLS LAST) WHERE is_customer = TRUE AND outreach_status = 'clear'`);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS sdr_customer_manual_notices (
+        id BIGSERIAL PRIMARY KEY,
+        company_id TEXT NOT NULL,
+        pipedrive_lead_id TEXT NOT NULL,
+        recipient TEXT NOT NULL,
+        import_job_id TEXT,
+        state TEXT NOT NULL CHECK (state IN ('claimed', 'sent', 'uncertain', 'failed')),
+        message_id TEXT,
+        provider_id TEXT,
+        sender TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        sent_at TIMESTAMPTZ,
+        UNIQUE (company_id, pipedrive_lead_id, recipient)
+      )
+    `);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_sdr_customer_manual_notices_recipient ON sdr_customer_manual_notices(company_id, recipient, state)`);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_sdr_lead_state_email_flag ON sdr_lead_state(email_flag)`);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_sdr_lead_state_status ON sdr_lead_state(outreach_status)`);
     await pool.query(`CREATE INDEX IF NOT EXISTS idx_sdr_lead_state_person ON sdr_lead_state(pipedrive_person_id)`);
@@ -1088,6 +1112,10 @@ async function initDB() {
     // addresses are never counted (lib/softVerdictGuard.js).
     await pool.query(`ALTER TABLE sdr_settings ADD COLUMN IF NOT EXISTS soft_verdict_daily_cap INT NOT NULL DEFAULT 40`);
     await pool.query(`ALTER TABLE sdr_settings ADD COLUMN IF NOT EXISTS start_date_grace_days INT NOT NULL DEFAULT 0`);
+    await pool.query(`ALTER TABLE sdr_settings ADD COLUMN IF NOT EXISTS customer_manual_digest_enabled BOOLEAN NOT NULL DEFAULT FALSE`);
+    await pool.query(`ALTER TABLE sdr_settings ADD COLUMN IF NOT EXISTS customer_manual_digest_recipient TEXT`);
+    await pool.query(`ALTER TABLE sdr_settings ADD COLUMN IF NOT EXISTS customer_manual_digest_sender TEXT`);
+    await pool.query(`ALTER TABLE sdr_settings ADD COLUMN IF NOT EXISTS customer_manual_pipedrive_filter_url TEXT`);
     await pool.query(`INSERT INTO sdr_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING`);
     // Editable first-touch draft copy per trigger. Seeded from the code templates; the
     // draft generator reads here first and falls back to code, so generation can't break.
@@ -2212,7 +2240,9 @@ app.patch("/api/sdr/settings", async (req, res) => {
   if (!process.env.DATABASE_URL) return res.status(503).json({ error: "Database not configured" });
   if (req.sdrUser?.role !== "admin") return res.status(403).json({ error: "Admin only" });
   const { auto_outreach_enabled, auto_outreach_mode, auto_min_score, contact_cooldown_days,
-          recontact_after_days, start_date_grace_days } = req.body || {};
+          recontact_after_days, start_date_grace_days,
+          customer_manual_digest_enabled, customer_manual_digest_recipient,
+          customer_manual_digest_sender, customer_manual_pipedrive_filter_url } = req.body || {};
   if (auto_outreach_mode !== undefined && !["queue", "send"].includes(auto_outreach_mode)) {
     return res.status(400).json({ error: "auto_outreach_mode must be 'queue' or 'send'" });
   }
@@ -2237,6 +2267,30 @@ app.patch("/api/sdr/settings", async (req, res) => {
   if (start_date_grace_days !== undefined && (!Number.isInteger(start_date_grace_days) || start_date_grace_days < 0 || start_date_grace_days > 365)) {
     return res.status(400).json({ error: "start_date_grace_days must be an integer between 0 and 365" });
   }
+  if (customer_manual_digest_enabled !== undefined && typeof customer_manual_digest_enabled !== "boolean") {
+    return res.status(400).json({ error: "customer_manual_digest_enabled must be a boolean" });
+  }
+  const cleanRecipient = typeof customer_manual_digest_recipient === "string"
+    ? customer_manual_digest_recipient.trim().toLowerCase()
+    : null;
+  if (customer_manual_digest_recipient !== undefined && customer_manual_digest_recipient !== null
+      && (!cleanRecipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanRecipient))) {
+    return res.status(400).json({ error: "customer_manual_digest_recipient must be null or a valid email address" });
+  }
+  const cleanSender = typeof customer_manual_digest_sender === "string"
+    ? customer_manual_digest_sender.trim().toLowerCase()
+    : null;
+  if (customer_manual_digest_sender !== undefined && customer_manual_digest_sender !== null
+      && (!cleanSender || !/^[a-z0-9._%+-]+@proswppp\.co$/i.test(cleanSender))) {
+    return res.status(400).json({ error: "customer_manual_digest_sender must be null or an @proswppp.co mailbox" });
+  }
+  const cleanFilterUrl = typeof customer_manual_pipedrive_filter_url === "string"
+    ? customer_manual_pipedrive_filter_url.trim()
+    : null;
+  if (customer_manual_pipedrive_filter_url !== undefined && customer_manual_pipedrive_filter_url !== null
+      && (!cleanFilterUrl || !/^https:\/\/proswpppllc\.pipedrive\.com\//i.test(cleanFilterUrl))) {
+    return res.status(400).json({ error: "customer_manual_pipedrive_filter_url must be null or a proswpppllc.pipedrive.com URL" });
+  }
   try {
     const { rows } = await pool.query(
       `UPDATE sdr_settings SET
@@ -2250,6 +2304,16 @@ app.patch("/api/sdr/settings", async (req, res) => {
                                       WHEN $8::int IS NOT NULL THEN $8::int
                                       ELSE recontact_after_days END,
          start_date_grace_days = COALESCE($9, start_date_grace_days),
+         customer_manual_digest_enabled       = COALESCE($10, customer_manual_digest_enabled),
+         customer_manual_digest_recipient     = CASE WHEN $11::text = 'unset' THEN NULL
+                                                     WHEN $12::text IS NOT NULL THEN $12::text
+                                                     ELSE customer_manual_digest_recipient END,
+         customer_manual_digest_sender        = CASE WHEN $13::text = 'unset' THEN NULL
+                                                     WHEN $14::text IS NOT NULL THEN $14::text
+                                                     ELSE customer_manual_digest_sender END,
+         customer_manual_pipedrive_filter_url = CASE WHEN $15::text = 'unset' THEN NULL
+                                                     WHEN $16::text IS NOT NULL THEN $16::text
+                                                     ELSE customer_manual_pipedrive_filter_url END,
          updated_at = NOW(), updated_by = $5
        WHERE id = 1 RETURNING *`,
       [
@@ -2262,6 +2326,13 @@ app.patch("/api/sdr/settings", async (req, res) => {
         recontact_after_days === null ? "unset" : null,
         Number.isInteger(recontact_after_days) ? recontact_after_days : null,
         Number.isInteger(start_date_grace_days) ? start_date_grace_days : null,
+        typeof customer_manual_digest_enabled === "boolean" ? customer_manual_digest_enabled : null,
+        customer_manual_digest_recipient === null ? "unset" : null,
+        cleanRecipient,
+        customer_manual_digest_sender === null ? "unset" : null,
+        cleanSender,
+        customer_manual_pipedrive_filter_url === null ? "unset" : null,
+        cleanFilterUrl,
       ],
     );
     _cooldownCache = { v: 14, exp: 0 }; // bust the cache so the new window applies immediately
@@ -2439,6 +2510,17 @@ app.get("/api/sdr/leads", async (req, res) => {
     if (req.query.stage) addFilter("s.project_stage = $$", req.query.stage);
     // Bid invite leads only (Lead Origin "Bid Invite..."); they rank by lead score like the rest.
     if (req.query.origin === "bid_invite") where.push("lower(btrim(coalesce(s.lead_origin,''))) LIKE 'bid invite%'");
+    // Existing-customer differentiation: let callers view/exclude customers or jump straight to
+    // untouched repeat customers waiting for a personal .com email.
+    if (req.query.customer) {
+      const custFilter = String(req.query.customer);
+      const notInSeq = "(snd.send_status IS NULL OR snd.send_status NOT IN ('enrolled','sent'))";
+      if (custFilter === "only") where.push("COALESCE(s.is_customer, FALSE) = TRUE");
+      else if (custFilter === "exclude") where.push("COALESCE(s.is_customer, FALSE) = FALSE");
+      else if (custFilter === "manual_needed") {
+        where.push(`COALESCE(s.is_customer, FALSE) = TRUE AND ${notInSeq} AND s.outreach_status = 'clear' AND COALESCE(s.crm_status, 'active') = 'active'`);
+      }
+    }
     if (req.query.email_flag) {
       const ef = String(req.query.email_flag);
       if (ef === "email_bad") where.push("s.email_flag = 'email_bad'");
@@ -2566,6 +2648,19 @@ app.get("/api/sdr/leads", async (req, res) => {
     );
     const byStatus = Object.fromEntries(facetRows.map((r) => [r.k, r.n]));
     const grandTotal = facetRows.reduce((a, r) => a + r.n, 0);
+    const { rows: custFacetRows } = await pool.query(
+      `SELECT COUNT(*) FILTER (
+                WHERE COALESCE(s.is_customer, FALSE) = TRUE
+                  AND s.outreach_status = 'clear'
+                  AND COALESCE(s.crm_status, 'active') = 'active'
+                  AND NOT EXISTS(SELECT 1 FROM sdr_sends x
+                                 WHERE x.pipedrive_lead_id = s.pipedrive_lead_id
+                                   AND x.status IN ('enrolled','sent'))
+              )::int AS customer_manual_needed
+         FROM sdr_lead_state s ${facetWhere}`,
+      facetParams,
+    );
+    const customerManualNeeded = Number(custFacetRows[0]?.customer_manual_needed || 0);
 
     res.json({
       leads: rows,
@@ -2574,7 +2669,7 @@ app.get("/api/sdr/leads", async (req, res) => {
       page,
       limit,
       pages: Math.ceil(total / limit),
-      facets: { byStatus, grandTotal },
+      facets: { byStatus, grandTotal, customerManualNeeded },
     });
   } catch (err) {
     console.error("GET /api/sdr/leads error:", err);
@@ -6906,6 +7001,26 @@ app.get("/api/leads/upload", async (req, res) => {
   }
 });
 
+const customerManualNotify = process.env.DATABASE_URL
+  ? createCustomerManualNotifier({ gmail: gmailInbox, getToken: accessTokenForMailbox })
+  : null;
+
+function triggerPostImportCustomerDigest(finishedJobId) {
+  if (!finishedJobId || !customerManualNotify) return;
+  void runPostImportCustomerDigest(pool, finishedJobId, {
+    notify: customerManualNotify,
+    companyId: process.env.SDR_CRM_COMPANY_ID || null,
+  })
+    .then((r) => {
+      if (r?.sent || (r?.skipped && r.skipped !== "disabled" && r.skipped !== "not_project_list")) {
+        console.log(`[customer-manual-digest] post-import job=${finishedJobId}`, JSON.stringify(r));
+      }
+    })
+    .catch((err) => {
+      console.error(`[customer-manual-digest] post-import job=${finishedJobId} failed:`, err?.message || err);
+    });
+}
+
 app.post("/api/leads/upload/callback", express.json({ limit: "1mb" }), async (req, res) => {
   if (N8N_CALLBACK_SECRET) {
     const sig = req.headers["x-callback-signature"];
@@ -6921,7 +7036,12 @@ app.post("/api/leads/upload/callback", express.json({ limit: "1mb" }), async (re
   if (!process.env.DATABASE_URL) return res.status(503).json({ error: "Database required" });
 
   try {
-    if (req.body.reconcile_upload === true) return res.json(await finalizeImportJob(pool, job_id));
+    if (req.body.reconcile_upload === true) {
+      const finalized = await finalizeImportJob(pool, job_id);
+      res.json(finalized);
+      if (finalized?.status === "done") triggerPostImportCustomerDigest(job_id);
+      return;
+    }
     const fields = ["updated_at = NOW()"];
     const params = [];
     if (status) { params.push(status); fields.push(`status = $${params.length}`); }
@@ -6936,6 +7056,7 @@ app.post("/api/leads/upload/callback", express.json({ limit: "1mb" }), async (re
       params
     );
     res.json({ ok: true });
+    if (status === "done") triggerPostImportCustomerDigest(job_id);
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message });
   }
@@ -7624,6 +7745,12 @@ registerSdrOperationsRoutes(app, {
 });
 registerSdrImportAuditRoutes(app, { pool });
 registerSdrOrderReconciliationRoutes(app, { pool, companyId: process.env.SDR_CRM_COMPANY_ID });
+registerSdrCustomerManualRoutes(app, {
+  pool,
+  companyId: process.env.SDR_CRM_COMPANY_ID || null,
+  notify: customerManualNotify,
+  leadVisibilityScope,
+});
 // LinkedIn is inert until the exact company/account, credential, and mode are configured.
 const linkedinMode=['observe','dry_run','live'].includes(process.env.SDR_LINKEDIN_MODE)?process.env.SDR_LINKEDIN_MODE:'disabled';
 const linkedinAccountId=process.env.SDR_LINKEDIN_ACCOUNT_ID||null;
