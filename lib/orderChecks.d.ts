@@ -6,3 +6,4 @@ export function acreageCheck(project: Partial<Project>): { estimated: boolean; c
 export function carryAcreageReview(current: Partial<Project>, next: Partial<Project>): void;
 export function describedCounty(project: Partial<Project>): string;
 export function sameCounty(a: unknown, b: unknown): boolean;
+export function canDraftSwppp(project: object): boolean;
