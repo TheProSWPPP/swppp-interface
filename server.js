@@ -4,6 +4,7 @@ import {ensureBidReview,bidReview,approveImport,reviewToken} from './lib/bidRevi
 import {articleHold, transaction, enqueueArticle, runWriter, promoteWordpress, syncPublicArticles} from './lib/articleQueue.js';
 import { ensureCivilReviews } from "./lib/civilReviewStorage.js";
 import { registerSiteResearch } from "./lib/siteResearch.js";
+import { registerSoilLookup } from "./lib/soilLookup.js";
 import { registerCivilReview } from "./lib/civilReview.js";
 import {generationPayload} from './lib/documentValues.js';
 import {ensureContactLookups,registerImportContactLookup,lookupMessages} from './lib/importContactLookup.js';
@@ -5591,6 +5592,8 @@ const civilReview = registerCivilReview(app, {
 });
 
 registerSiteResearch(app, process.env.DATABASE_URL ? pool : null, { automatic: Boolean(civilReview) });
+// This route remains behind the existing Basic authentication wall.
+registerSoilLookup(app);
 
 app.get("/api/projects", async (req, res) => {
   const listOnly = req.query.view === "list";
